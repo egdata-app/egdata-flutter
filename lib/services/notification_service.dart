@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 class NotificationService {
@@ -10,6 +11,9 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
   bool _isInitialized = false;
 
+  /// Callback invoked when the user taps a local notification.
+  void Function(String? payload)? onNotificationTap;
+
   Future<void> init() async {
     if (_isInitialized) return;
 
@@ -18,25 +22,16 @@ class NotificationService {
       '@drawable/ic_notification',
     );
 
-    // iOS/macOS initialization
+    // iOS initialization
     const darwinSettings = DarwinInitializationSettings(
       requestAlertPermission: true,
       requestBadgePermission: true,
       requestSoundPermission: true,
     );
 
-    // Windows initialization
-    const windowsSettings = WindowsInitializationSettings(
-      appName: 'EGData',
-      appUserModelId: 'com.egdata.egdata_flutter',
-      guid: 'd3b07384-d9a3-4e6b-8b0d-324e5678a123',
-    );
-
     const initSettings = InitializationSettings(
       android: androidSettings,
       iOS: darwinSettings,
-      macOS: darwinSettings,
-      windows: windowsSettings,
     );
 
     final result = await _notificationsPlugin.initialize(
@@ -72,7 +67,18 @@ class NotificationService {
   }
 
   void _onNotificationTapped(NotificationResponse response) {
-    // Handle notification tap - can be extended to navigate to specific pages
+    onNotificationTap?.call(response.payload);
+  }
+
+  /// Returns the notification payload if the app was launched via a local
+  /// notification tap, or `null` otherwise.
+  Future<String?> getInitialNotificationPayload() async {
+    final details = await _notificationsPlugin
+        .getNotificationAppLaunchDetails();
+    if (details?.didNotificationLaunchApp == true) {
+      return details?.notificationResponse?.payload;
+    }
+    return null;
   }
 
   Future<void> showNotification({
@@ -84,8 +90,8 @@ class NotificationService {
 
     const androidDetails = AndroidNotificationDetails(
       'egdata_channel',
-      'EGData Notifications',
-      channelDescription: 'Notifications for free games and sales',
+      'egdata.app Notifications',
+      channelDescription: 'egdata.app Notifications for free games and sales',
       importance: Importance.high,
       priority: Priority.high,
       showWhen: true,
@@ -98,13 +104,9 @@ class NotificationService {
       presentSound: true,
     );
 
-    const windowsDetails = WindowsNotificationDetails();
-
     const notificationDetails = NotificationDetails(
       android: androidDetails,
       iOS: darwinDetails,
-      macOS: darwinDetails,
-      windows: windowsDetails,
     );
 
     await _notificationsPlugin.show(
@@ -140,6 +142,6 @@ class NotificationService {
   }
 
   void dispose() {
-    // Nothing to dispose
+    onNotificationTap = null;
   }
 }

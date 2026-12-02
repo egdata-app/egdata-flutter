@@ -1,170 +1,108 @@
 const Object _unset = Object();
 
+/// Mobile application settings for egdata.app.
 class AppSettings {
-  final bool autoSync;
-  final int syncIntervalMinutes;
-  final bool minimizeToTray;
-  final bool launchAtStartup;
+  final String country;
+  // Auto-generated UUID for push registration / API identification.
+  final String? deviceId;
+  final bool pushNotificationsEnabled;
+  final bool hasSeenFreeGamesNotificationPrompt;
   final bool notifyFreeGames;
   final bool notifyReleases;
   final bool notifySales;
   final bool notifyFollowedUpdates;
-  final String country;
-  // Push notification settings - deviceId is auto-generated UUID for API auth
-  final String? deviceId;
-  final bool pushNotificationsEnabled;
-  final bool hasSeenFreeGamesNotificationPrompt;
-  final String libraryViewMode;
-  final String libraryFilter;
-  final String libraryOfferTypeFilter;
-  final String? librarySelectedTag;
-  final String? librarySelectedCategoryName;
-  final bool libraryOnlyOnSale;
-  final bool libraryOnlyFree;
-  final String librarySortBy;
-  final bool librarySortAscending;
-  final bool diskMonitoringEnabled;
 
-  AppSettings({
-    this.autoSync = false,
-    this.syncIntervalMinutes = 60,
-    this.minimizeToTray = true,
-    this.launchAtStartup = true,
-    this.notifyFreeGames = true,
-    this.notifyReleases = false,
-    this.notifySales = false,
-    this.notifyFollowedUpdates = true,
+  const AppSettings({
     this.country = 'US',
     this.deviceId,
     this.pushNotificationsEnabled = false,
     this.hasSeenFreeGamesNotificationPrompt = false,
-    this.libraryViewMode = 'grid',
-    this.libraryFilter = 'all',
-    this.libraryOfferTypeFilter = 'any',
-    this.librarySelectedTag,
-    this.librarySelectedCategoryName,
-    this.libraryOnlyOnSale = false,
-    this.libraryOnlyFree = false,
-    this.librarySortBy = 'title',
-    this.librarySortAscending = true,
-    this.diskMonitoringEnabled = true,
+    this.notifyFreeGames = true,
+    this.notifyReleases = false,
+    this.notifySales = true,
+    this.notifyFollowedUpdates = true,
   });
 
-  // Nullable fields use a sentinel so callers can pass `null` to clear them.
   AppSettings copyWith({
-    bool? autoSync,
-    int? syncIntervalMinutes,
-    bool? minimizeToTray,
-    bool? launchAtStartup,
+    String? country,
+    Object? deviceId = _unset,
+    bool? pushNotificationsEnabled,
+    bool? hasSeenFreeGamesNotificationPrompt,
     bool? notifyFreeGames,
     bool? notifyReleases,
     bool? notifySales,
     bool? notifyFollowedUpdates,
-    String? country,
-    String? deviceId,
-    bool? pushNotificationsEnabled,
-    bool? hasSeenFreeGamesNotificationPrompt,
-    String? libraryViewMode,
-    String? libraryFilter,
-    String? libraryOfferTypeFilter,
-    Object? librarySelectedTag = _unset,
-    Object? librarySelectedCategoryName = _unset,
-    bool? libraryOnlyOnSale,
-    bool? libraryOnlyFree,
-    String? librarySortBy,
-    bool? librarySortAscending,
-    bool? diskMonitoringEnabled,
   }) {
     return AppSettings(
-      autoSync: autoSync ?? this.autoSync,
-      syncIntervalMinutes: syncIntervalMinutes ?? this.syncIntervalMinutes,
-      minimizeToTray: minimizeToTray ?? this.minimizeToTray,
-      launchAtStartup: launchAtStartup ?? this.launchAtStartup,
-      notifyFreeGames: notifyFreeGames ?? this.notifyFreeGames,
-      notifyReleases: notifyReleases ?? this.notifyReleases,
-      notifySales: notifySales ?? this.notifySales,
-      notifyFollowedUpdates:
-          notifyFollowedUpdates ?? this.notifyFollowedUpdates,
       country: country ?? this.country,
-      deviceId: deviceId ?? this.deviceId,
+      deviceId: identical(deviceId, _unset)
+          ? this.deviceId
+          : deviceId as String?,
       pushNotificationsEnabled:
           pushNotificationsEnabled ?? this.pushNotificationsEnabled,
       hasSeenFreeGamesNotificationPrompt:
           hasSeenFreeGamesNotificationPrompt ??
           this.hasSeenFreeGamesNotificationPrompt,
-      libraryViewMode: libraryViewMode ?? this.libraryViewMode,
-      libraryFilter: libraryFilter ?? this.libraryFilter,
-      libraryOfferTypeFilter:
-          libraryOfferTypeFilter ?? this.libraryOfferTypeFilter,
-      librarySelectedTag: identical(librarySelectedTag, _unset)
-          ? this.librarySelectedTag
-          : librarySelectedTag as String?,
-      librarySelectedCategoryName:
-          identical(librarySelectedCategoryName, _unset)
-          ? this.librarySelectedCategoryName
-          : librarySelectedCategoryName as String?,
-      libraryOnlyOnSale: libraryOnlyOnSale ?? this.libraryOnlyOnSale,
-      libraryOnlyFree: libraryOnlyFree ?? this.libraryOnlyFree,
-      librarySortBy: librarySortBy ?? this.librarySortBy,
-      librarySortAscending: librarySortAscending ?? this.librarySortAscending,
-      diskMonitoringEnabled:
-          diskMonitoringEnabled ?? this.diskMonitoringEnabled,
+      notifyFreeGames: notifyFreeGames ?? this.notifyFreeGames,
+      notifyReleases: notifyReleases ?? this.notifyReleases,
+      notifySales: notifySales ?? this.notifySales,
+      notifyFollowedUpdates:
+          notifyFollowedUpdates ?? this.notifyFollowedUpdates,
     );
   }
 
   Map<String, dynamic> toJson() {
     return {
-      'autoSync': autoSync,
-      'syncIntervalMinutes': syncIntervalMinutes,
-      'minimizeToTray': minimizeToTray,
-      'launchAtStartup': launchAtStartup,
-      'notifyFreeGames': notifyFreeGames,
-      'notifyReleases': notifyReleases,
-      'notifySales': notifySales,
-      'notifyFollowedUpdates': notifyFollowedUpdates,
       'country': country,
       'deviceId': deviceId,
       'pushNotificationsEnabled': pushNotificationsEnabled,
       'hasSeenFreeGamesNotificationPrompt': hasSeenFreeGamesNotificationPrompt,
-      'libraryViewMode': libraryViewMode,
-      'libraryFilter': libraryFilter,
-      'libraryOfferTypeFilter': libraryOfferTypeFilter,
-      'librarySelectedTag': librarySelectedTag,
-      'librarySelectedCategoryName': librarySelectedCategoryName,
-      'libraryOnlyOnSale': libraryOnlyOnSale,
-      'libraryOnlyFree': libraryOnlyFree,
-      'librarySortBy': librarySortBy,
-      'librarySortAscending': librarySortAscending,
-      'diskMonitoringEnabled': diskMonitoringEnabled,
+      'notifyFreeGames': notifyFreeGames,
+      'notifyReleases': notifyReleases,
+      'notifySales': notifySales,
+      'notifyFollowedUpdates': notifyFollowedUpdates,
     };
   }
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
     return AppSettings(
-      autoSync: json['autoSync'] ?? false,
-      syncIntervalMinutes: json['syncIntervalMinutes'] ?? 60,
-      minimizeToTray: json['minimizeToTray'] ?? true,
-      launchAtStartup: json['launchAtStartup'] ?? true,
-      notifyFreeGames: json['notifyFreeGames'] ?? true,
-      notifyReleases: json['notifyReleases'] ?? false,
-      notifySales: json['notifySales'] ?? false,
-      notifyFollowedUpdates: json['notifyFollowedUpdates'] ?? true,
-      country: json['country'] ?? 'US',
+      country: (json['country'] as String?) ?? 'US',
       deviceId: json['deviceId'] as String?,
-      pushNotificationsEnabled: json['pushNotificationsEnabled'] ?? false,
+      pushNotificationsEnabled:
+          (json['pushNotificationsEnabled'] as bool?) ?? false,
       hasSeenFreeGamesNotificationPrompt:
-          json['hasSeenFreeGamesNotificationPrompt'] ?? false,
-      libraryViewMode: json['libraryViewMode'] ?? 'grid',
-      libraryFilter: json['libraryFilter'] ?? 'all',
-      libraryOfferTypeFilter: json['libraryOfferTypeFilter'] ?? 'any',
-      librarySelectedTag: json['librarySelectedTag'] as String?,
-      librarySelectedCategoryName:
-          json['librarySelectedCategoryName'] as String?,
-      libraryOnlyOnSale: json['libraryOnlyOnSale'] ?? false,
-      libraryOnlyFree: json['libraryOnlyFree'] ?? false,
-      librarySortBy: json['librarySortBy'] ?? 'title',
-      librarySortAscending: json['librarySortAscending'] ?? true,
-      diskMonitoringEnabled: json['diskMonitoringEnabled'] ?? true,
+          (json['hasSeenFreeGamesNotificationPrompt'] as bool?) ?? false,
+      notifyFreeGames: (json['notifyFreeGames'] as bool?) ?? true,
+      notifyReleases: (json['notifyReleases'] as bool?) ?? false,
+      notifySales: (json['notifySales'] as bool?) ?? true,
+      notifyFollowedUpdates: (json['notifyFollowedUpdates'] as bool?) ?? true,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is AppSettings &&
+        other.country == country &&
+        other.deviceId == deviceId &&
+        other.pushNotificationsEnabled == pushNotificationsEnabled &&
+        other.hasSeenFreeGamesNotificationPrompt ==
+            hasSeenFreeGamesNotificationPrompt &&
+        other.notifyFreeGames == notifyFreeGames &&
+        other.notifyReleases == notifyReleases &&
+        other.notifySales == notifySales &&
+        other.notifyFollowedUpdates == notifyFollowedUpdates;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    country,
+    deviceId,
+    pushNotificationsEnabled,
+    hasSeenFreeGamesNotificationPrompt,
+    notifyFreeGames,
+    notifyReleases,
+    notifySales,
+    notifyFollowedUpdates,
+  );
 }

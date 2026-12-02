@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import '../main.dart';
+
 import '../models/api/genre.dart';
+import '../theme/app_theme.dart';
 import 'progressive_image.dart';
 
-/// A card widget that displays a genre with stacked game cover images
+/// A card widget that displays a genre with stacked game cover images.
 class GenreCard extends StatelessWidget {
   final GenreWithOffers genreWithOffers;
   final VoidCallback? onTap;
@@ -14,40 +15,47 @@ class GenreCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final offers = genreWithOffers.offers;
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Stacked images section - takes most of the space
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Center(child: _buildStackedImages(offers)),
-              ),
+    return Semantics(
+      button: true,
+      label: '${genreWithOffers.genre.name} genre',
+      child: Material(
+        color: AppColors.cardTranslucent,
+        borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          splashColor: AppColors.primary.withValues(alpha: 0.14),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+              border: Border.all(color: AppColors.borderHairline, width: 1),
             ),
-            // Genre name
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: Text(
-                genreWithOffers.genre.name,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Center(child: _buildStackedImages(offers)),
+                  ),
                 ),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                  child: Text(
+                    genreWithOffers.genre.name,
+                    style: AppTypography.display(
+                      13.5,
+                      weight: FontWeight.w600,
+                      color: AppColors.foreground,
+                    ),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -58,7 +66,6 @@ class GenreCard extends StatelessWidget {
       return _buildPlaceholder();
     }
 
-    // We'll show up to 2 stacked images
     final imagesToShow = offers.take(2).toList();
 
     return LayoutBuilder(
@@ -66,22 +73,20 @@ class GenreCard extends StatelessWidget {
         final availableHeight = constraints.maxHeight;
         final availableWidth = constraints.maxWidth;
 
-        // Image sizes relative to available space
-        final frontHeight = availableHeight * 0.95;
-        final frontWidth = frontHeight * 0.72; // Poster aspect ratio
-        final backHeight = availableHeight * 0.85;
+        final frontHeight = availableHeight * 0.94;
+        final frontWidth = frontHeight * 0.72;
+        final backHeight = availableHeight * 0.84;
         final backWidth = backHeight * 0.72;
 
         return Stack(
           alignment: Alignment.center,
           clipBehavior: Clip.none,
           children: [
-            // Back image (rotated left, behind)
             if (imagesToShow.length > 1)
               Positioned(
                 left: (availableWidth - frontWidth) / 2 - backWidth * 0.35,
                 child: Transform.rotate(
-                  angle: -0.18,
+                  angle: -0.16,
                   child: _buildImageCard(
                     imagesToShow[1],
                     width: backWidth,
@@ -89,11 +94,10 @@ class GenreCard extends StatelessWidget {
                   ),
                 ),
               ),
-            // Front image (rotated right, on top)
             Positioned(
-              right: (availableWidth - frontWidth) / 2 - frontWidth * 0.25,
+              right: (availableWidth - frontWidth) / 2 - frontWidth * 0.24,
               child: Transform.rotate(
-                angle: 0.12,
+                angle: 0.11,
                 child: _buildImageCard(
                   imagesToShow[0],
                   width: frontWidth,
@@ -118,23 +122,24 @@ class GenreCard extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppColors.radiusSmall),
+        border: Border.all(color: AppColors.borderHairline, width: 1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.6),
+            color: Colors.black.withValues(alpha: 0.5),
             blurRadius: 8,
             offset: const Offset(2, 4),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: imageUrl != null
+        borderRadius: BorderRadius.circular(7),
+        child: imageUrl != null && imageUrl.isNotEmpty
             ? ProgressiveImage(
                 imageUrl: imageUrl,
                 fit: BoxFit.cover,
-                placeholderWidth: 10,
-                finalWidth: 200,
+                placeholderWidth: 12,
+                finalWidth: 220,
               )
             : _buildPlaceholder(),
       ),
@@ -144,14 +149,14 @@ class GenreCard extends StatelessWidget {
   Widget _buildPlaceholder() {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surfaceLight,
-        borderRadius: BorderRadius.circular(8),
+        color: AppColors.muted,
+        borderRadius: BorderRadius.circular(AppColors.radiusSmall),
       ),
       child: const Center(
         child: Icon(
           Icons.videogame_asset_rounded,
-          color: AppColors.textMuted,
-          size: 32,
+          color: AppColors.mutedForeground,
+          size: 30,
         ),
       ),
     );

@@ -1,4 +1,4 @@
-/// Represents an item from the EGData API
+/// Represents an item from the egdata.app API
 class Item {
   final String id;
   final String namespace;

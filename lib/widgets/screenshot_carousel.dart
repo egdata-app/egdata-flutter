@@ -2,11 +2,12 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../main.dart';
+
 import '../models/api/offer_details.dart';
+import '../theme/app_theme.dart';
 import '../utils/image_utils.dart';
 
-/// Full-screen screenshot carousel viewer with zoom and download support
+/// Full-screen screenshot carousel viewer with pinch-to-zoom and download.
 class ScreenshotCarousel extends HookWidget {
   final List<MediaImage> images;
   final int initialIndex;
@@ -22,13 +23,11 @@ class ScreenshotCarousel extends HookWidget {
     final topPadding = MediaQuery.of(context).padding.top;
     final bottomPadding = MediaQuery.of(context).padding.bottom;
 
-    // State management with hooks
     final pageController = useMemoized(
       () => PageController(initialPage: initialIndex),
     );
     final currentIndex = useState(initialIndex);
 
-    // Clean up controller on dispose
     useEffect(() {
       return () => pageController.dispose();
     }, []);
@@ -41,15 +40,13 @@ class ScreenshotCarousel extends HookWidget {
     }
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: AppColors.background,
       body: Stack(
         children: [
-          // PageView for swiping between screenshots
+          // Main swipeable & zoomable viewer
           PageView.builder(
             controller: pageController,
-            onPageChanged: (index) {
-              currentIndex.value = index;
-            },
+            onPageChanged: (index) => currentIndex.value = index,
             itemCount: images.length,
             itemBuilder: (context, index) {
               return Center(
@@ -57,7 +54,6 @@ class ScreenshotCarousel extends HookWidget {
                   minScale: 1.0,
                   maxScale: 4.0,
                   child: CachedNetworkImage(
-                    // Full resolution for main view (user can zoom in)
                     imageUrl: ImageUtils.getFullResUrl(images[index].src),
                     fit: BoxFit.contain,
                     placeholder: (context, url) => const Center(
@@ -68,8 +64,8 @@ class ScreenshotCarousel extends HookWidget {
                     errorWidget: (context, url, error) => const Center(
                       child: Icon(
                         Icons.broken_image_rounded,
-                        color: Colors.white54,
-                        size: 64,
+                        color: AppColors.mutedForeground,
+                        size: 56,
                       ),
                     ),
                   ),
@@ -77,47 +73,28 @@ class ScreenshotCarousel extends HookWidget {
               );
             },
           ),
-          // Download button (top left)
+
+          // Top bar actions
           Positioned(
-            top: topPadding + 8,
-            left: 8,
-            child: GestureDetector(
+            top: topPadding + 10,
+            left: 12,
+            child: _OverlayIconButton(
+              icon: Icons.download_rounded,
+              tooltip: 'Open full image',
               onTap: downloadCurrentImage,
-              child: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.6),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Icon(
-                  Icons.download_rounded,
-                  color: Colors.white,
-                  size: 24,
-                ),
-              ),
             ),
           ),
-          // Close button (top right)
           Positioned(
-            top: topPadding + 8,
-            right: 8,
-            child: GestureDetector(
+            top: topPadding + 10,
+            right: 12,
+            child: _OverlayIconButton(
+              icon: Icons.close_rounded,
+              tooltip: 'Close',
               onTap: () => Navigator.of(context).pop(),
-              child: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.6),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Icon(
-                  Icons.close_rounded,
-                  color: Colors.white,
-                  size: 24,
-                ),
-              ),
             ),
           ),
-          // Thumbnail preview strip at bottom
+
+          // Bottom counter + thumbnail strip
           Positioned(
             bottom: bottomPadding + 16,
             left: 0,
@@ -125,29 +102,29 @@ class ScreenshotCarousel extends HookWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Image counter
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
-                    vertical: 6,
+                    vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.6),
-                    borderRadius: BorderRadius.circular(12),
+                    color: AppColors.popover.withValues(alpha: 0.88),
+                    borderRadius: BorderRadius.circular(AppColors.radiusPill),
+                    border: Border.all(color: AppColors.borderHairline),
                   ),
                   child: Text(
                     '${currentIndex.value + 1} / ${images.length}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
+                    style: AppTypography.body(
+                      12,
+                      weight: FontWeight.w600,
+                      color: AppColors.foreground,
+                      tabularFigures: true,
                     ),
                   ),
                 ),
                 const SizedBox(height: 12),
-                // Thumbnail strip
                 SizedBox(
-                  height: 60,
+                  height: 58,
                   child: ListView.builder(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -158,41 +135,43 @@ class ScreenshotCarousel extends HookWidget {
                         onTap: () {
                           pageController.animateToPage(
                             index,
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeInOut,
+                            duration: const Duration(milliseconds: 260),
+                            curve: Curves.easeOutCubic,
                           );
                         },
-                        child: Container(
-                          width: 80,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          width: 84,
                           margin: EdgeInsets.only(
                             right: index < images.length - 1 ? 8 : 0,
                           ),
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(
+                              AppColors.radiusSmall,
+                            ),
                             border: Border.all(
                               color: isActive
                                   ? AppColors.primary
-                                  : Colors.white.withValues(alpha: 0.3),
-                              width: isActive ? 3 : 1.5,
+                                  : AppColors.borderHairline,
+                              width: isActive ? 2.5 : 1,
                             ),
                           ),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(6),
                             child: CachedNetworkImage(
-                              // Small thumbnail for strip (80px wide)
                               imageUrl: ImageUtils.getThumbnailUrl(
                                 images[index].src,
-                                size: 160, // 2x for retina
+                                size: 168,
                               ),
                               fit: BoxFit.cover,
                               placeholder: (context, url) =>
-                                  Container(color: Colors.grey.shade800),
+                                  Container(color: AppColors.muted),
                               errorWidget: (context, url, error) => Container(
-                                color: Colors.grey.shade800,
+                                color: AppColors.muted,
                                 child: const Icon(
                                   Icons.broken_image_rounded,
-                                  color: Colors.white54,
-                                  size: 24,
+                                  color: AppColors.mutedForeground,
+                                  size: 20,
                                 ),
                               ),
                             ),
@@ -206,6 +185,46 @@ class ScreenshotCarousel extends HookWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _OverlayIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _OverlayIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: AppColors.popover.withValues(alpha: 0.85),
+          borderRadius: BorderRadius.circular(AppColors.radiusSmall),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppColors.radiusSmall),
+                border: Border.all(color: AppColors.borderHairline),
+              ),
+              child: Icon(icon, color: AppColors.foreground, size: 20),
+            ),
+          ),
+        ),
       ),
     );
   }

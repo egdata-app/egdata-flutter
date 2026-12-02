@@ -1,4 +1,43 @@
-/// Represents a price history entry from the EGData API
+/// Paginated page of price history entries from `GET /v1/offers/{id}/price-history`.
+class PriceHistoryPage {
+  final List<PriceHistoryEntry> entries;
+  final String? nextCursor;
+  final bool hasMore;
+  final int total;
+  final int limit;
+
+  const PriceHistoryPage({
+    required this.entries,
+    this.nextCursor,
+    this.hasMore = false,
+    this.total = 0,
+    this.limit = 100,
+  });
+
+  factory PriceHistoryPage.fromV1Json(Map<String, dynamic> json) {
+    final rawData = json['data'];
+    final entries = rawData is List<dynamic>
+        ? rawData
+              .whereType<Map<String, dynamic>>()
+              .map(PriceHistoryEntry.fromJson)
+              .toList()
+        : <PriceHistoryEntry>[];
+
+    final meta = json['meta'] as Map<String, dynamic>?;
+    final pagination = meta?['pagination'] as Map<String, dynamic>?;
+    final nextCursor = pagination?['nextCursor'] as String?;
+
+    return PriceHistoryPage(
+      entries: entries,
+      nextCursor: nextCursor,
+      hasMore: (pagination?['hasMore'] as bool?) ?? (nextCursor != null),
+      total: (pagination?['total'] as num?)?.toInt() ?? entries.length,
+      limit: (pagination?['limit'] as num?)?.toInt() ?? 100,
+    );
+  }
+}
+
+/// Represents a price history entry from the egdata.app API
 class PriceHistoryEntry {
   final String id;
   final String country;
@@ -21,24 +60,36 @@ class PriceHistoryEntry {
   });
 
   factory PriceHistoryEntry.fromJson(Map<String, dynamic> json) {
+    final priceMap = json['price'] is Map<String, dynamic>
+        ? json['price'] as Map<String, dynamic>
+        : json;
+    final rawDate = (json['updatedAt'] as String?) ?? (json['date'] as String?);
+
     return PriceHistoryEntry(
-      id: (json['_id'] as String?) ?? '',
+      id: (json['_id'] as String?) ?? (json['id'] as String?) ?? '',
       country: (json['country'] as String?) ?? '',
       region: (json['region'] as String?) ?? '',
       namespace: (json['namespace'] as String?) ?? '',
       offerId: (json['offerId'] as String?) ?? '',
-      price: PriceHistoryPrice.fromJson(
-        (json['price'] as Map<String, dynamic>?) ?? {},
-      ),
-      appliedRules:
-          (json['appliedRules'] as List<dynamic>?)
-              ?.map((e) => AppliedRule.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          [],
-      updatedAt: json['updatedAt'] != null
-          ? DateTime.parse(json['updatedAt'] as String)
+      price: PriceHistoryPrice.fromJson(priceMap),
+      appliedRules: _parseAppliedRules(json['appliedRules']),
+      updatedAt: rawDate != null
+          ? (DateTime.tryParse(rawDate) ?? DateTime.now())
           : DateTime.now(),
     );
+  }
+
+  static List<AppliedRule> _parseAppliedRules(dynamic raw) {
+    if (raw is List<dynamic>) {
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(AppliedRule.fromJson)
+          .toList();
+    }
+    if (raw is Map<String, dynamic>) {
+      return [AppliedRule.fromJson(raw)];
+    }
+    return [];
   }
 
   Map<String, dynamic> toJson() {
@@ -127,18 +178,20 @@ class AppliedRule {
       id: (json['id'] as String?) ?? '',
       name: (json['name'] as String?) ?? '',
       promotionStatus: (json['promotionStatus'] as String?) ?? '',
-      startDate: json['startDate'] != null
-          ? DateTime.parse(json['startDate'] as String)
+      startDate: json['startDate'] is String
+          ? DateTime.tryParse(json['startDate'] as String)
           : null,
-      endDate: json['endDate'] != null
-          ? DateTime.parse(json['endDate'] as String)
+      endDate: json['endDate'] is String
+          ? DateTime.tryParse(json['endDate'] as String)
           : null,
-      discountSetting: json['discountSetting'] != null
+      discountSetting: json['discountSetting'] is Map<String, dynamic>
           ? DiscountSetting.fromJson(
               json['discountSetting'] as Map<String, dynamic>,
             )
           : null,
-      regionIds: (json['regionIds'] as List<dynamic>?)?.cast<String>() ?? [],
+      regionIds:
+          (json['regionIds'] as List<dynamic>?)?.whereType<String>().toList() ??
+          [],
     );
   }
 

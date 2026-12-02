@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit
  * and displays styled notifications for free games with gradient
  * backgrounds and custom CTAs.
  *
- * For free game notifications, it fetches offer data from the EGData API
+ * For free game notifications, it fetches offer data from the egdata.app API
  * to display rich notification content including game thumbnail and title.
  */
 class CustomFirebaseMessagingService : FirebaseMessagingService() {
@@ -43,7 +43,10 @@ class CustomFirebaseMessagingService : FirebaseMessagingService() {
         private const val CHANNEL_ID = "egdata_free_games"
         private const val CHANNEL_NAME = "Free Games"
         private const val CHANNEL_DESCRIPTION = "Notifications for free Epic Games Store games"
-        private const val API_BASE_URL = "https://api.egdata.app"
+        private const val API_BASE_URL = "https://api.egdata.app/v1"
+        private const val USER_AGENT = "egdata.app/1.2.1 (android)"
+        private const val FLUTTER_PREFS_NAME = "FlutterSharedPreferences"
+        private const val MOBILE_TOKEN_PREF_KEY = "flutter.egdata_v1_mobile_token"
     }
 
     override fun onNewToken(token: String) {
@@ -96,16 +99,35 @@ class CustomFirebaseMessagingService : FirebaseMessagingService() {
         }
     }
 
+    private fun readMobileAuthToken(): String? {
+        return try {
+            val prefs = applicationContext.getSharedPreferences(
+                FLUTTER_PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            prefs.getString(MOBILE_TOKEN_PREF_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to read cached mobile auth token", e)
+            null
+        }
+    }
+
     /**
-     * Fetches offer data from the EGData API
+     * Fetches offer data from the egdata.app API
      */
     private suspend fun fetchOfferData(offerId: String): OfferData? = withContext(Dispatchers.IO) {
+        var connection: HttpURLConnection? = null
         try {
             val url = URL("$API_BASE_URL/offers/$offerId")
-            val connection = url.openConnection() as HttpURLConnection
+            connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
             connection.connectTimeout = 10000
             connection.readTimeout = 10000
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("User-Agent", USER_AGENT)
+            readMobileAuthToken()?.let { token ->
+                connection.setRequestProperty("Authorization", "Bearer $token")
+            }
 
             if (connection.responseCode == HttpURLConnection.HTTP_OK) {
                 val response = connection.inputStream.bufferedReader().use { it.readText() }
@@ -117,6 +139,8 @@ class CustomFirebaseMessagingService : FirebaseMessagingService() {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to fetch offer from API", e)
             null
+        } finally {
+            connection?.disconnect()
         }
     }
 
@@ -125,7 +149,8 @@ class CustomFirebaseMessagingService : FirebaseMessagingService() {
      */
     private fun parseOfferResponse(jsonString: String, offerId: String): OfferData? {
         return try {
-            val json = JSONObject(jsonString)
+            val root = JSONObject(jsonString)
+            val json = root.optJSONObject("data") ?: root
 
             val title = json.optString("title", "Free Game")
             val description = json.optString("description", "")
@@ -171,10 +196,12 @@ class CustomFirebaseMessagingService : FirebaseMessagingService() {
                 }
             }
 
-            // Parse price info to check if really free
+            // Parse price info to check if really free (v1 nested/flat or legacy totalPrice)
             val price = json.optJSONObject("price")
-            val totalPrice = price?.optJSONObject("totalPrice")
-            val discountPrice = totalPrice?.optInt("discountPrice", -1) ?: -1
+            val priceDetails = price?.optJSONObject("totalPrice")
+                ?: price?.optJSONObject("price")
+                ?: price
+            val discountPrice = priceDetails?.optInt("discountPrice", -1) ?: -1
             val isFree = discountPrice == 0
 
             // Get promotion end date if available
@@ -383,7 +410,7 @@ class CustomFirebaseMessagingService : FirebaseMessagingService() {
     }
 
     private fun showStandardNotification(message: RemoteMessage) {
-        val title = message.notification?.title ?: message.data["title"] ?: "EGData"
+        val title = message.notification?.title ?: message.data["title"] ?: "egdata.app"
         val body = message.notification?.body ?: message.data["body"] ?: ""
         val offerId = message.data["offerId"]
 

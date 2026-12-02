@@ -31,7 +31,7 @@ class WearService {
     }
   }
 
-  /// Get list of device IDs that have the EGData wear app installed.
+  /// Get list of device IDs that have the egdata.app wear app installed.
   Future<List<String>> getDevicesWithAppInstalled() async {
     if (!isAvailable) return [];
 

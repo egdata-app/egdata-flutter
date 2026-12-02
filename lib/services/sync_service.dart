@@ -43,11 +43,11 @@ class SyncService {
 
   /// Performs a sync of free games, followed game prices, and changelogs.
   ///
-  /// [settings] - App settings controlling notification preferences
-  /// [isFirstSync] - If true, skips all notifications (used on first launch
-  ///   to avoid flooding the user with notifications for existing free games)
+  /// [settings] - App settings controlling country and notification preferences.
+  /// [isFirstSync] - If true, skips all local notifications (used on first
+  ///   launch to avoid flooding the user with notifications for existing items).
   /// [skipLocalNotifications] - If true, skips local notifications entirely
-  ///   (used on mobile where push notifications handle this instead)
+  ///   (used on mobile where FCM push notifications handle alerts instead).
   Future<SyncResult> performSync(
     AppSettings settings, {
     bool isFirstSync = false,
@@ -59,7 +59,7 @@ class SyncService {
 
     _isSyncing = true;
 
-    // Don't show notifications on first sync or when explicitly skipped
+    // Don't show local notifications on first sync or when explicitly skipped
     final shouldNotify = !isFirstSync && !skipLocalNotifications;
 
     try {
@@ -69,15 +69,18 @@ class SyncService {
 
       // 1. Sync free games (always sync, notify based on settings and flags)
       final freeGameResults = await _syncFreeGames(
-        settings.notifyFreeGames && shouldNotify,
+        country: settings.country,
+        notify: settings.notifyFreeGames && shouldNotify,
       );
       newFreeGames.addAll(freeGameResults);
 
-      // 2. Sync followed games prices (check for sales)
-      if (settings.notifySales) {
-        final saleResults = await _syncFollowedGamePrices(notify: shouldNotify);
-        gamesOnSale.addAll(saleResults);
-      }
+      // 2. Always sync followed games prices for the selected country;
+      //    only gate local sale popups on notifySales & shouldNotify.
+      final saleResults = await syncFollowedGamePrices(
+        country: settings.country,
+        notify: settings.notifySales && shouldNotify,
+      );
+      gamesOnSale.addAll(saleResults);
 
       // 3. Sync changelogs for followed games
       if (settings.notifyFollowedUpdates) {
@@ -101,8 +104,11 @@ class SyncService {
     }
   }
 
-  Future<List<FreeGameEntry>> _syncFreeGames(bool notify) async {
-    final games = await _api.getFreeGames();
+  Future<List<FreeGameEntry>> _syncFreeGames({
+    required String country,
+    required bool notify,
+  }) async {
+    final games = await _api.getFreeGames(country: country);
     final newGames = <FreeGameEntry>[];
 
     // Group games by title to merge platform variants
@@ -134,9 +140,9 @@ class SyncService {
 
         // Show notification if enabled and game is currently active
         if (notify && newEntry.isActive) {
-          await _notification.showNotification(
-            title: 'Free Game Available!',
-            body: '${newEntry.title} is now free on Epic Games Store',
+          await _notification.showFreeGameNotification(
+            gameTitle: newEntry.title,
+            offerId: newEntry.offerId,
           );
           newEntry.notifiedNewGame = true;
           await _db.saveFreeGame(newEntry);
@@ -183,16 +189,21 @@ class SyncService {
       ..notifiedNewGame = false;
   }
 
-  Future<List<FollowedGameEntry>> _syncFollowedGamePrices({
-    bool notify = true,
+  /// Syncs cached pricing and discount details for all followed games using
+  /// [country], optionally showing local sale notifications when [notify] is true.
+  Future<List<FollowedGameEntry>> syncFollowedGamePrices({
+    required String country,
+    bool notify = false,
   }) async {
     final followedGames = await _db.getAllFollowedGames();
     final gamesOnSale = <FollowedGameEntry>[];
 
     for (final game in followedGames) {
       try {
-        final offer = await _api.getOffer(game.offerId);
-        final totalPrice = offer.price?.totalPrice;
+        final totalPrice = await _api.getOfferPrice(
+          game.offerId,
+          country: country,
+        );
 
         if (totalPrice != null) {
           final originalPrice = totalPrice.originalPrice.toDouble();
@@ -220,9 +231,10 @@ class SyncService {
 
           if (isNewSale) {
             if (notify) {
-              await _notification.showNotification(
-                title: 'Game on Sale!',
-                body: '${game.title} is now ${game.formattedDiscount} off!',
+              await _notification.showSaleNotification(
+                gameTitle: game.title,
+                discountPercent: discountPercent,
+                offerId: game.offerId,
               );
             }
             game.notifiedSale = true;
@@ -289,6 +301,7 @@ class SyncService {
             await _notification.showNotification(
               title: 'Game Updated',
               body: '${game.title} has been ${changeType}d',
+              payload: 'offer:${game.offerId}',
             );
           }
 

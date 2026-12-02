@@ -1,40 +1,41 @@
 import 'package:flutter/material.dart';
 
-import '../main.dart';
+import '../theme/app_theme.dart';
 
+/// Dialog inviting users to opt into free-game notifications on egdata.app.
 class FreeGamesNotificationPromptDialog extends StatelessWidget {
   const FreeGamesNotificationPromptDialog({super.key});
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.popover,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.border),
+        borderRadius: BorderRadius.circular(AppColors.radiusLarge),
+        side: BorderSide(color: AppColors.borderHairline),
       ),
       title: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: AppColors.success.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(12),
+              color: AppColors.emerald.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(AppColors.radiusMedium),
             ),
             child: const Icon(
               Icons.card_giftcard_rounded,
-              color: AppColors.success,
-              size: 28,
+              color: AppColors.emeraldLight,
+              size: 24,
             ),
           ),
-          const SizedBox(width: 14),
-          const Expanded(
+          const SizedBox(width: 12),
+          Expanded(
             child: Text(
-              'Stay Updated',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
+              'Never Miss a Freebie',
+              style: AppTypography.display(
+                18,
+                weight: FontWeight.w700,
+                color: AppColors.foreground,
               ),
             ),
           ),
@@ -44,22 +45,22 @@ class FreeGamesNotificationPromptDialog extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Want to be notified when new free games become available on the Epic Games Store?',
-            style: TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
+          Text(
+            'Want egdata.app to notify you when new free games go live on the Epic Games Store?',
+            style: AppTypography.body(
+              14,
+              color: AppColors.mutedForeground,
               height: 1.5,
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(10),
+              color: AppColors.primary.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(AppColors.radiusSmall),
               border: Border.all(
-                color: AppColors.primary.withValues(alpha: 0.2),
+                color: AppColors.primary.withValues(alpha: 0.28),
               ),
             ),
             child: Row(
@@ -67,15 +68,15 @@ class FreeGamesNotificationPromptDialog extends StatelessWidget {
                 const Icon(
                   Icons.notifications_active_rounded,
                   color: AppColors.primary,
-                  size: 20,
+                  size: 19,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Get notified about free games as soon as they\'re available',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: AppColors.textPrimary,
+                    'Instant push alerts as soon as weekly giveaways drop',
+                    style: AppTypography.body(
+                      12.5,
+                      color: AppColors.foreground,
                       height: 1.4,
                     ),
                   ),
@@ -83,45 +84,28 @@ class FreeGamesNotificationPromptDialog extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Text(
-            'You can change this later in Settings',
-            style: TextStyle(
-              fontSize: 12,
-              color: AppColors.textMuted,
-              fontStyle: FontStyle.italic,
-            ),
+            'You can manage notifications anytime in Settings.',
+            style: AppTypography.body(12, color: AppColors.textMuted),
           ),
         ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
-          style: TextButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          ),
-          child: const Text(
+          child: Text(
             'Not Now',
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontWeight: FontWeight.w600,
+            style: AppTypography.body(
+              13.5,
+              weight: FontWeight.w600,
+              color: AppColors.mutedForeground,
             ),
           ),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, true),
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.success,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppColors.radiusSmall),
-            ),
-          ),
-          child: const Text(
-            'Enable Notifications',
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
+          child: const Text('Enable Alerts'),
         ),
       ],
     );

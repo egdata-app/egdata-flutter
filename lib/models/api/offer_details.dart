@@ -1,3 +1,5 @@
+import 'offer.dart';
+
 /// Features response from /offers/:id/features
 class OfferFeatures {
   final String launcher;
@@ -271,5 +273,41 @@ class OfferMedia {
               .toList() ??
           [],
     );
+  }
+}
+
+/// Bundle contents and pricing from `GET /v1/offers/{id}/bundle`
+class OfferBundle {
+  final List<Offer> offers;
+  final TotalPrice? bundlePrice;
+  final TotalPrice? totalPrice;
+
+  const OfferBundle({required this.offers, this.bundlePrice, this.totalPrice});
+
+  factory OfferBundle.fromJson(Map<String, dynamic> json) {
+    final offersList =
+        (json['offers'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(Offer.fromJson)
+            .toList() ??
+        [];
+
+    return OfferBundle(
+      offers: offersList,
+      bundlePrice: _parsePrice(json['bundlePrice']),
+      totalPrice: _parsePrice(json['totalPrice']),
+    );
+  }
+
+  static TotalPrice? _parsePrice(dynamic raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final nested = raw['price'] ?? raw['totalPrice'];
+    if (nested is Map<String, dynamic>) {
+      return TotalPrice.fromJson(nested);
+    }
+    if (raw.containsKey('originalPrice') || raw.containsKey('discountPrice')) {
+      return TotalPrice.fromJson(raw);
+    }
+    return null;
   }
 }

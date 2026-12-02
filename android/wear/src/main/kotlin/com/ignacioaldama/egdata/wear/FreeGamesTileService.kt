@@ -1,5 +1,6 @@
 package com.ignacioaldama.egdata.wear
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.content.ComponentName
@@ -27,10 +28,12 @@ import kotlinx.coroutines.guava.future
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 class FreeGamesTileService : TileService() {
@@ -48,7 +51,10 @@ class FreeGamesTileService : TileService() {
     private var resourcesVersion = "2"
 
     companion object {
-        private const val API_URL = "https://api.egdata.app/free-games"
+        private const val API_URL = "https://api.egdata.app/v1/free-games"
+        private const val USER_AGENT = "egdata.app/1.2.1 (android)"
+        private const val FLUTTER_PREFS_NAME = "FlutterSharedPreferences"
+        private const val MOBILE_TOKEN_PREF_KEY = "flutter.egdata_v1_mobile_token"
         private const val RES_GRADIENT_BG = "gradient_bg"
         private const val IMAGE_WIDTH = 40
         private const val IMAGE_HEIGHT = 53 // 3:4 aspect ratio
@@ -154,13 +160,29 @@ class FreeGamesTileService : TileService() {
         serviceScope.cancel()
     }
 
+    private fun readMobileAuthToken(): String? {
+        return try {
+            val prefs = applicationContext.getSharedPreferences(
+                FLUTTER_PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            prefs.getString(MOBILE_TOKEN_PREF_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun fetchFreeGames(): List<FreeGame> {
         return try {
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(API_URL)
-                .build()
+                .header("Accept", "application/json")
+                .header("User-Agent", USER_AGENT)
+            readMobileAuthToken()?.let { token ->
+                requestBuilder.header("Authorization", "Bearer $token")
+            }
 
-            client.newCall(request).execute().use { response ->
+            client.newCall(requestBuilder.build()).execute().use { response ->
                 if (!response.isSuccessful) return emptyList()
 
                 val json = response.body?.string() ?: return emptyList()
@@ -177,9 +199,14 @@ class FreeGamesTileService : TileService() {
         val now = System.currentTimeMillis()
 
         try {
-            val jsonArray = JSONArray(json)
+            val trimmed = json.trim()
+            val jsonArray = if (trimmed.startsWith("{")) {
+                JSONObject(trimmed).optJSONArray("data") ?: JSONArray()
+            } else {
+                JSONArray(trimmed)
+            }
             for (i in 0 until jsonArray.length()) {
-                val gameObj = jsonArray.getJSONObject(i)
+                val gameObj = jsonArray.optJSONObject(i) ?: continue
 
                 // Dates are nested inside the "giveaway" object
                 val giveaway = gameObj.optJSONObject("giveaway") ?: continue
@@ -250,12 +277,21 @@ class FreeGamesTileService : TileService() {
 
     private fun parseDate(dateStr: String): Long? {
         if (dateStr.isEmpty()) return null
-        return try {
-            val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-            format.parse(dateStr)?.time
-        } catch (e: Exception) {
-            null
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        )
+        for (pattern in patterns) {
+            try {
+                val format = SimpleDateFormat(pattern, Locale.US)
+                format.timeZone = TimeZone.getTimeZone("UTC")
+                val parsed = format.parse(dateStr)?.time
+                if (parsed != null) return parsed
+            } catch (_: Exception) {
+                // Try next pattern
+            }
         }
+        return null
     }
 
     private fun buildTile(games: List<FreeGame>): Tile {

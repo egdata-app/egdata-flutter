@@ -55,14 +55,32 @@ class WidgetUpdateWorker(
         }
     }
 
+    private fun readMobileAuthToken(): String? {
+        return try {
+            val prefs = applicationContext.getSharedPreferences(
+                FLUTTER_PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            prefs.getString(MOBILE_TOKEN_PREF_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to read cached mobile auth token", e)
+            null
+        }
+    }
+
     private fun fetchActiveFreeGames(): List<GameData> {
-        val url = URL("https://api.egdata.app/free-games")
+        val url = URL(FREE_GAMES_API_URL)
         val connection = url.openConnection() as HttpURLConnection
 
         return try {
             connection.requestMethod = "GET"
             connection.connectTimeout = 10000
             connection.readTimeout = 10000
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("User-Agent", USER_AGENT)
+            readMobileAuthToken()?.let { token ->
+                connection.setRequestProperty("Authorization", "Bearer $token")
+            }
 
             val responseCode = connection.responseCode
             if (responseCode == HttpURLConnection.HTTP_OK) {
@@ -81,18 +99,24 @@ class WidgetUpdateWorker(
     }
 
     private fun parseAndFilterGames(jsonResponse: String): List<GameData> {
-        val gamesArray = JSONArray(jsonResponse)
+        val trimmed = jsonResponse.trim()
+        val gamesArray = if (trimmed.startsWith("{")) {
+            JSONObject(trimmed).optJSONArray("data") ?: JSONArray()
+        } else {
+            JSONArray(trimmed)
+        }
         val activeGames = mutableListOf<GameData>()
         val now = Date()
 
         for (i in 0 until gamesArray.length()) {
-            val gameJson = gamesArray.getJSONObject(i)
+            val gameJson = gamesArray.optJSONObject(i) ?: continue
 
             // Check if game has active giveaway
             val giveaway = gameJson.optJSONObject("giveaway") ?: continue
 
-            val startDateStr = giveaway.getString("startDate")
-            val endDateStr = giveaway.getString("endDate")
+            val startDateStr = giveaway.optString("startDate", "")
+            val endDateStr = giveaway.optString("endDate", "")
+            if (startDateStr.isEmpty() || endDateStr.isEmpty()) continue
 
             val startDate = parseDate(startDateStr)
             val endDate = parseDate(endDateStr)
@@ -101,8 +125,9 @@ class WidgetUpdateWorker(
             if (startDate != null && endDate != null &&
                 now.after(startDate) && now.before(endDate)) {
 
-                val id = gameJson.getString("id")
-                val title = gameJson.getString("title")
+                val id = gameJson.optString("id", "")
+                val title = gameJson.optString("title", "")
+                if (id.isEmpty() || title.isEmpty()) continue
                 val thumbnailUrl = extractThumbnailUrl(gameJson)
 
                 activeGames.add(
@@ -163,14 +188,22 @@ class WidgetUpdateWorker(
     }
 
     private fun parseDate(dateStr: String): Date? {
-        return try {
-            val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-            format.timeZone = TimeZone.getTimeZone("UTC")
-            format.parse(dateStr)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error parsing date: $dateStr", e)
-            null
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        )
+        for (pattern in patterns) {
+            try {
+                val format = SimpleDateFormat(pattern, Locale.US)
+                format.timeZone = TimeZone.getTimeZone("UTC")
+                val parsed = format.parse(dateStr)
+                if (parsed != null) return parsed
+            } catch (_: Exception) {
+                // Try next pattern
+            }
         }
+        Log.e(TAG, "Error parsing date: $dateStr")
+        return null
     }
 
     private fun saveWidgetData(games: List<GameData>) {
@@ -271,5 +304,9 @@ class WidgetUpdateWorker(
 
     companion object {
         private const val TAG = "WidgetUpdateWorker"
+        private const val FREE_GAMES_API_URL = "https://api.egdata.app/v1/free-games"
+        private const val USER_AGENT = "egdata.app/1.2.1 (android)"
+        private const val FLUTTER_PREFS_NAME = "FlutterSharedPreferences"
+        private const val MOBILE_TOKEN_PREF_KEY = "flutter.egdata_v1_mobile_token"
     }
 }

@@ -1,5 +1,7 @@
 import 'package:isar_community/isar.dart';
 
+import '../../utils/currency_utils.dart';
+
 part 'followed_game_entry.g.dart';
 
 @Collection()
@@ -25,9 +27,9 @@ class FollowedGameEntry {
   DateTime? lastChangelogCheck;
   String? lastChangelogId;
 
-  // Push notification topics for this offer (mobile only)
+  // Push notification topics for this offer
   // Empty list means no topics subscribed (won't receive any notifications)
-  // Default: ['offers:<id>:*'] when following
+  // Default: ['offers-<id>-all'] when following
   List<String> notificationTopics = [];
 
   FollowedGameEntry();
@@ -38,13 +40,17 @@ class FollowedGameEntry {
 
   String get formattedCurrentPrice {
     if (currentPrice == null) return '';
-    final price = currentPrice! / 100;
-    return '${priceCurrency ?? '\$'}${price.toStringAsFixed(2)}';
+    final currency = (priceCurrency != null && priceCurrency!.isNotEmpty)
+        ? priceCurrency!
+        : 'USD';
+    return CurrencyUtils.formatPrice(currentPrice!.round(), currency);
   }
 
   String get formattedOriginalPrice {
     if (originalPrice == null) return '';
-    final price = originalPrice! / 100;
-    return '${priceCurrency ?? '\$'}${price.toStringAsFixed(2)}';
+    final currency = (priceCurrency != null && priceCurrency!.isNotEmpty)
+        ? priceCurrency!
+        : 'USD';
+    return CurrencyUtils.formatPrice(originalPrice!.round(), currency);
   }
 }

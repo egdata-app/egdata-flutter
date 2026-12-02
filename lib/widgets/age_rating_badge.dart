@@ -1,34 +1,30 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import '../main.dart';
+
 import '../models/api/age_rating.dart';
+import '../theme/app_theme.dart';
 import '../utils/image_utils.dart';
 
+/// Compact age rating badge that opens an `AppColors.popover` sheet with all
+/// available regional rating boards.
 class AgeRatingBadge extends StatelessWidget {
   final AgeRatings ageRatings;
   final String? userCountry;
 
   const AgeRatingBadge({super.key, required this.ageRatings, this.userCountry});
 
-  /// Get the primary rating to display (user's country or first available)
   AgeRating? get primaryRating {
-    // Try to get rating based on user's country
     if (userCountry != null) {
       final countryRating = _getRatingForCountry(userCountry!);
       if (countryRating != null) return countryRating;
     }
-
-    // Fallback to first available rating
     if (ageRatings.hasRatings) {
       return ageRatings.ratings.values.first;
     }
-
     return null;
   }
 
-  /// Get rating for a specific country
   AgeRating? _getRatingForCountry(String country) {
-    // Map countries to rating systems
     switch (country.toUpperCase()) {
       case 'US':
       case 'CA':
@@ -46,7 +42,6 @@ class AgeRatingBadge extends StatelessWidget {
       case 'BR':
         return ageRatings.getRating('CLASSIND');
       default:
-        // European countries use PEGI
         return ageRatings.getRating('PEGI');
     }
   }
@@ -56,98 +51,99 @@ class AgeRatingBadge extends StatelessWidget {
     final rating = primaryRating;
     if (rating == null) return const SizedBox.shrink();
 
-    return GestureDetector(
-      onTap: () => _showAllRatings(context),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Rating image
-            if (rating.ratingImage != null)
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: CachedNetworkImage(
-                    // 32x32 rating badge
-                    imageUrl: ImageUtils.getOptimizedUrl(
-                      rating.ratingImage!,
-                      width: 64,
-                      height: 64,
-                      fit: 'contain',
-                    ),
-                    fit: BoxFit.contain,
-                    placeholder: (context, url) => const SizedBox(),
-                    errorWidget: (context, url, error) => const SizedBox(),
+    return Material(
+      color: AppColors.cardTranslucent,
+      borderRadius: BorderRadius.circular(AppColors.radiusSmall),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _showAllRatings(context),
+        splashColor: AppColors.primary.withValues(alpha: 0.14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppColors.radiusSmall),
+            border: Border.all(color: AppColors.borderHairline, width: 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (rating.ratingImage != null)
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(AppColors.radiusXs),
                   ),
-                ),
-              )
-            else
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceLight,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Center(
-                  child: Text(
-                    rating.ageControl?.toString() ?? '?',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(AppColors.radiusXs),
+                    child: CachedNetworkImage(
+                      imageUrl: ImageUtils.getOptimizedUrl(
+                        rating.ratingImage!,
+                        width: 64,
+                        height: 64,
+                        fit: 'contain',
+                      ),
+                      fit: BoxFit.contain,
+                      placeholder: (context, url) => const SizedBox.shrink(),
+                      errorWidget: (context, url, error) =>
+                          const SizedBox.shrink(),
                     ),
                   ),
-                ),
-              ),
-            const SizedBox(width: 8),
-
-            // Rating text
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  rating.compactDisplay,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                )
+              else
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: AppColors.muted,
+                    borderRadius: BorderRadius.circular(AppColors.radiusXs),
+                  ),
+                  child: Center(
+                    child: Text(
+                      rating.ageControl?.toString() ?? '?',
+                      style: AppTypography.price(
+                        13,
+                        weight: FontWeight.w700,
+                        color: AppColors.foreground,
+                      ),
+                    ),
                   ),
                 ),
-                if (rating.ageDisplay != null)
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   Text(
-                    rating.ageDisplay!,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.textMuted,
+                    rating.compactDisplay,
+                    style: AppTypography.body(
+                      12.5,
+                      weight: FontWeight.w700,
+                      color: AppColors.foreground,
                     ),
                   ),
-              ],
-            ),
-
-            // Show more icon if multiple ratings
-            if (ageRatings.systems.length > 1) ...[
-              const SizedBox(width: 4),
-              const Icon(
-                Icons.expand_more_rounded,
-                size: 16,
-                color: AppColors.textMuted,
+                  if (rating.ageDisplay != null)
+                    Text(
+                      rating.ageDisplay!,
+                      style: AppTypography.body(
+                        11,
+                        color: AppColors.mutedForeground,
+                        tabularFigures: true,
+                      ),
+                    ),
+                ],
               ),
+              if (ageRatings.systems.length > 1) ...[
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.expand_more_rounded,
+                  size: 16,
+                  color: AppColors.mutedForeground,
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -172,7 +168,6 @@ class _AllRatingsBottomSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final sortedSystems = ageRatings.systems.toList()
       ..sort((a, b) {
-        // Sort by system priority
         const priority = [
           'ESRB',
           'PEGI',
@@ -192,102 +187,112 @@ class _AllRatingsBottomSheet extends StatelessWidget {
 
     return Container(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.7,
+        maxHeight: MediaQuery.of(context).size.height * 0.72,
       ),
-      decoration: const BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      decoration: BoxDecoration(
+        color: AppColors.popover,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(AppColors.radiusLarge),
+        ),
+        border: Border(
+          top: BorderSide(color: AppColors.borderHairline, width: 1),
+        ),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Handle bar
-          Container(
-            margin: const EdgeInsets.only(top: 12, bottom: 8),
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: AppColors.surfaceLight,
-              borderRadius: BorderRadius.circular(2),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              margin: const EdgeInsets.only(top: 10, bottom: 4),
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.borderLight,
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
-          ),
-
-          // Header
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.info_outline_rounded,
-                  color: AppColors.primary,
-                  size: 24,
-                ),
-                const SizedBox(width: 12),
-                const Text(
-                  'Age Ratings',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 8, 12),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(
+                        AppColors.radiusSmall,
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.verified_user_outlined,
+                      color: AppColors.primary,
+                      size: 20,
+                    ),
                   ),
-                ),
-                const Spacer(),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded),
-                  color: AppColors.textMuted,
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Age Ratings',
+                      style: AppTypography.display(
+                        18,
+                        weight: FontWeight.w700,
+                        color: AppColors.foreground,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                    color: AppColors.mutedForeground,
+                    tooltip: 'Close',
+                  ),
+                ],
+              ),
             ),
-          ),
-
-          const Divider(height: 1, color: AppColors.border),
-
-          // Ratings list
-          Flexible(
-            child: ListView.separated(
-              shrinkWrap: true,
-              padding: const EdgeInsets.all(16),
-              itemCount: sortedSystems.length,
-              separatorBuilder: (context, index) => const SizedBox(height: 16),
-              itemBuilder: (context, index) {
-                final system = sortedSystems[index];
-                final rating = ageRatings.getRating(system);
-                if (rating == null) return const SizedBox.shrink();
-
-                return _buildRatingCard(rating);
-              },
+            Divider(height: 1, color: AppColors.borderHairline),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.all(16),
+                itemCount: sortedSystems.length,
+                separatorBuilder: (context, index) =>
+                    const SizedBox(height: 12),
+                itemBuilder: (context, index) {
+                  final rating = ageRatings.getRating(sortedSystems[index]);
+                  if (rating == null) return const SizedBox.shrink();
+                  return _buildRatingCard(rating);
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildRatingCard(AgeRating rating) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+        color: AppColors.cardTranslucent,
+        borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+        border: Border.all(color: AppColors.borderHairline),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Rating image
           if (rating.rectangularRatingImage != null)
             Container(
-              width: 60,
-              height: 80,
+              width: 56,
+              height: 76,
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppColors.radiusSmall),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppColors.radiusSmall),
                 child: CachedNetworkImage(
-                  // 60x80 rectangular rating image
                   imageUrl: ImageUtils.getOptimizedUrl(
                     rating.rectangularRatingImage!,
                     width: 120,
@@ -296,12 +301,12 @@ class _AllRatingsBottomSheet extends StatelessWidget {
                   ),
                   fit: BoxFit.contain,
                   placeholder: (context, url) =>
-                      Container(color: AppColors.surfaceLight),
+                      Container(color: AppColors.muted),
                   errorWidget: (context, url, error) => Container(
-                    color: AppColors.surfaceLight,
+                    color: AppColors.muted,
                     child: const Icon(
                       Icons.info_outline_rounded,
-                      color: AppColors.textMuted,
+                      color: AppColors.mutedForeground,
                     ),
                   ),
                 ),
@@ -309,65 +314,56 @@ class _AllRatingsBottomSheet extends StatelessWidget {
             )
           else
             Container(
-              width: 60,
-              height: 80,
+              width: 56,
+              height: 76,
               decoration: BoxDecoration(
-                color: AppColors.surfaceLight,
-                borderRadius: BorderRadius.circular(8),
+                color: AppColors.muted,
+                borderRadius: BorderRadius.circular(AppColors.radiusSmall),
               ),
               child: Center(
                 child: Text(
                   rating.ageControl?.toString() ?? '?',
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
+                  style: AppTypography.display(
+                    22,
+                    weight: FontWeight.w700,
+                    color: AppColors.foreground,
+                  ).copyWith(fontFeatures: AppTypography.tabular),
                 ),
               ),
             ),
-          const SizedBox(width: 16),
-
-          // Rating info
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // System name
                 Text(
                   rating.systemDisplayName,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textMuted,
-                    letterSpacing: 0.5,
+                  style: AppTypography.body(
+                    11.5,
+                    weight: FontWeight.w600,
+                    color: AppColors.mutedForeground,
                   ),
                 ),
-                const SizedBox(height: 4),
-
-                // Rating
+                const SizedBox(height: 3),
                 Text(
                   rating.compactDisplay,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                  style: AppTypography.display(
+                    15.5,
+                    weight: FontWeight.w700,
+                    color: AppColors.foreground,
                   ),
                 ),
-
-                // Age display
                 if (rating.ageDisplay != null) ...[
                   const SizedBox(height: 2),
                   Text(
                     rating.ageDisplay!,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.textSecondary,
+                    style: AppTypography.body(
+                      12.5,
+                      color: AppColors.mutedForeground,
+                      tabularFigures: true,
                     ),
                   ),
                 ],
-
-                // Descriptor
                 if (rating.descriptor != null &&
                     rating.descriptor!.isNotEmpty) ...[
                   const SizedBox(height: 8),
@@ -377,14 +373,15 @@ class _AllRatingsBottomSheet extends StatelessWidget {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.surfaceLight,
-                      borderRadius: BorderRadius.circular(4),
+                      color: AppColors.muted.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(AppColors.radiusXs),
+                      border: Border.all(color: AppColors.borderSubtle),
                     ),
                     child: Text(
                       rating.descriptor!,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.textSecondary,
+                      style: AppTypography.body(
+                        11,
+                        color: AppColors.mutedForeground,
                       ),
                     ),
                   ),

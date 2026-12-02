@@ -1,10 +1,16 @@
-import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import '../main.dart';
-import '../utils/image_utils.dart';
-import '../widgets/progressive_image.dart';
 
+import '../theme/app_theme.dart';
+import '../utils/image_utils.dart';
+import 'progressive_image.dart';
+import 'skeleton_loading.dart';
+
+/// Collapsing sliver hero header for the egdata.app mobile offer detail page.
+///
+/// Uses smooth opacity crossfading onto an `AppColors.popover` bar without
+/// per-frame animated `BackdropFilter` sigma changes to stay jank-free during
+/// fast scrolling.
 class MobileOfferDetailHeader extends StatelessWidget {
   final double expandedHeight;
   final double collapsedHeight;
@@ -16,7 +22,6 @@ class MobileOfferDetailHeader extends StatelessWidget {
   final String? developerName;
   final VoidCallback onBack;
   final VoidCallback onOpenInBrowser;
-  final VoidCallback? onAskAI;
 
   const MobileOfferDetailHeader({
     super.key,
@@ -30,7 +35,6 @@ class MobileOfferDetailHeader extends StatelessWidget {
     this.developerName,
     required this.onBack,
     required this.onOpenInBrowser,
-    this.onAskAI,
   });
 
   @override
@@ -47,20 +51,15 @@ class MobileOfferDetailHeader extends StatelessWidget {
       flexibleSpace: ValueListenableBuilder<double>(
         valueListenable: scrollOffset,
         builder: (context, scrollValue, _) {
-          // Start fading immediately when we hit the collapse point (pinned state)
-          // This ensures no visual gap and removes the delay from the original implementation
-          final transitionRange = 50.0;
+          const transitionRange = 56.0;
           final collapseThreshold = scrollRange;
 
-          // Collapsed header fades in when approaching content
           final collapsedOpacity = Curves.easeOut.transform(
             ((scrollValue - collapseThreshold) / transitionRange).clamp(
               0.0,
               1.0,
             ),
           );
-
-          // Expanded header fades out at the same time (synchronized)
           final expandedOpacity = 1.0 - collapsedOpacity;
 
           return _buildFlexibleHeader(
@@ -81,10 +80,10 @@ class MobileOfferDetailHeader extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Expanded hero image (fades out independently)
-        Opacity(opacity: expandedOpacity, child: _buildHeroImage(context)),
+        // Expanded hero artwork
+        Opacity(opacity: expandedOpacity, child: _buildHeroImage()),
 
-        // Collapsed glassmorphic header (fades in independently, later than expanded fades out)
+        // Collapsed sticky bar (jank-free translucent popover surface)
         Positioned(
           top: 0,
           left: 0,
@@ -92,118 +91,75 @@ class MobileOfferDetailHeader extends StatelessWidget {
           height: collapsedHeight,
           child: IgnorePointer(
             ignoring: collapsedOpacity < 0.5,
-            child: ClipRect(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // Background image layer - provides color when nothing is behind
-                  if (wideImageUrl != null && collapsedOpacity > 0)
-                    Opacity(
-                      opacity: 0.4 * collapsedOpacity,
-                      child: CachedNetworkImage(
-                        // Small blurred background, low quality is fine
-                        imageUrl: ImageUtils.getOptimizedUrl(
-                          wideImageUrl!,
-                          width: 200,
-                          quality: 60,
-                        ),
-                        fit: BoxFit.cover,
-                        placeholder: (context, url) =>
-                            Container(color: AppColors.surface),
-                        errorWidget: (context, url, error) =>
-                            Container(color: AppColors.surface),
-                      ),
-                    ),
-                  // Backdrop blur - always at full strength when visible
-                  if (collapsedOpacity > 0)
-                    BackdropFilter(
-                      filter: ImageFilter.blur(
-                        sigmaX: 20 * collapsedOpacity,
-                        sigmaY: 20 * collapsedOpacity,
-                      ),
-                      child: Container(color: Colors.transparent),
-                    ),
-                  // Semi-transparent overlay for glass effect
-                  Opacity(
-                    opacity: collapsedOpacity,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            AppColors.background.withValues(alpha: 0.5),
-                            AppColors.background.withValues(alpha: 0.7),
-                          ],
-                        ),
-                      ),
+            child: Opacity(
+              opacity: collapsedOpacity,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppColors.popover.withValues(alpha: 0.96),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: AppColors.borderHairline,
+                      width: 1,
                     ),
                   ),
-                  // Subtle border glow at bottom for glass edge effect
-                  Positioned(
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    height: 1,
-                    child: Opacity(
-                      opacity: collapsedOpacity,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.white.withValues(alpha: 0.0),
-                              Colors.white.withValues(alpha: 0.15),
-                              Colors.white.withValues(alpha: 0.0),
-                            ],
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Subtle artwork tint behind collapsed header
+                    if (wideImageUrl != null && collapsedOpacity > 0.01)
+                      Opacity(
+                        opacity: 0.14,
+                        child: CachedNetworkImage(
+                          imageUrl: ImageUtils.getOptimizedUrl(
+                            wideImageUrl!,
+                            width: 160,
+                            quality: 50,
                           ),
+                          fit: BoxFit.cover,
+                          placeholder: (context, url) =>
+                              const SizedBox.shrink(),
+                          errorWidget: (context, url, error) =>
+                              const SizedBox.shrink(),
                         ),
                       ),
-                    ),
-                  ),
-                  // Content row
-                  Positioned(
-                    top: statusBarHeight,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: Opacity(
-                      opacity: collapsedOpacity,
+                    // Content row
+                    Positioned(
+                      top: statusBarHeight,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
                       child: Row(
                         children: [
-                          // Back button
-                          GestureDetector(
-                            onTap: onBack,
-                            child: Container(
-                              width: 48,
-                              height: 48,
-                              margin: const EdgeInsets.only(left: 4),
-                              child: const Icon(
+                          Semantics(
+                            button: true,
+                            label: 'Back',
+                            child: IconButton(
+                              onPressed: onBack,
+                              icon: const Icon(
                                 Icons.arrow_back_rounded,
-                                color: Colors.white,
-                                size: 24,
+                                color: AppColors.foreground,
+                                size: 22,
                               ),
+                              tooltip: 'Back',
                             ),
                           ),
-                          // Tall game image
                           if (tallImageUrl != null)
                             Container(
-                              width: 36,
-                              height: 48,
-                              margin: const EdgeInsets.only(right: 12),
+                              width: 34,
+                              height: 44,
+                              margin: const EdgeInsets.only(right: 10),
                               decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(6),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.3),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
+                                borderRadius: BorderRadius.circular(
+                                  AppColors.radiusSm,
+                                ),
+                                border: Border.all(
+                                  color: AppColors.borderHairline,
+                                ),
                               ),
                               child: ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
+                                borderRadius: BorderRadius.circular(5),
                                 child: CachedNetworkImage(
-                                  // Small collapsed header thumbnail (36x48)
                                   imageUrl: ImageUtils.getOptimizedUrl(
                                     tallImageUrl!,
                                     width: 72,
@@ -211,13 +167,12 @@ class MobileOfferDetailHeader extends StatelessWidget {
                                   ),
                                   fit: BoxFit.cover,
                                   placeholder: (context, url) =>
-                                      Container(color: AppColors.surfaceLight),
+                                      Container(color: AppColors.muted),
                                   errorWidget: (context, url, error) =>
-                                      Container(color: AppColors.surfaceLight),
+                                      Container(color: AppColors.muted),
                                 ),
                               ),
                             ),
-                          // Title and developer
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -225,23 +180,22 @@ class MobileOfferDetailHeader extends StatelessWidget {
                               children: [
                                 Text(
                                   title ?? '',
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
+                                  style: AppTypography.display(
+                                    15,
+                                    weight: FontWeight.w700,
+                                    color: AppColors.foreground,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                if (developerName != null)
+                                if (developerName != null &&
+                                    developerName!.isNotEmpty)
                                   Text(
                                     developerName!,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: Colors.white.withValues(
-                                        alpha: 0.7,
-                                      ),
+                                    style: AppTypography.body(
+                                      11.5,
+                                      weight: FontWeight.w500,
+                                      color: AppColors.mutedForeground,
                                     ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
@@ -249,73 +203,57 @@ class MobileOfferDetailHeader extends StatelessWidget {
                               ],
                             ),
                           ),
-                          // Ask AI button
-                          if (onAskAI != null)
-                            GestureDetector(
-                              onTap: onAskAI,
-                              child: const SizedBox(
-                                width: 48,
-                                height: 48,
-                                child: Icon(
-                                  Icons.auto_awesome_rounded,
-                                  color: Colors.white,
-                                  size: 22,
-                                ),
-                              ),
-                            ),
-                          // Browser button
-                          GestureDetector(
-                            onTap: onOpenInBrowser,
-                            child: Container(
-                              width: 48,
-                              height: 48,
-                              margin: const EdgeInsets.only(right: 4),
-                              child: const Icon(
+                          Semantics(
+                            button: true,
+                            label: 'Open on egdata.app',
+                            child: IconButton(
+                              onPressed: onOpenInBrowser,
+                              icon: const Icon(
                                 Icons.open_in_browser_rounded,
-                                color: Colors.white,
+                                color: AppColors.foreground,
                                 size: 22,
                               ),
+                              tooltip: 'Open on egdata.app',
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
 
-        // Floating back and action buttons (fade with expanded header)
+        // Floating expanded action buttons
         Positioned(
           top: statusBarHeight + 8,
           left: 8,
-          child: Opacity(opacity: expandedOpacity, child: _buildBackButton()),
-        ),
-        // Ask AI button (floating)
-        if (onAskAI != null)
-          Positioned(
-            top: statusBarHeight + 8,
-            right: 56,
+          child: IgnorePointer(
+            ignoring: expandedOpacity < 0.2,
             child: Opacity(
               opacity: expandedOpacity,
-              child: _buildActionButton(
-                Icons.auto_awesome_rounded,
-                'Ask AI',
-                onAskAI!,
+              child: _buildFloatingButton(
+                icon: Icons.arrow_back_rounded,
+                tooltip: 'Back',
+                onTap: onBack,
               ),
             ),
           ),
+        ),
         Positioned(
           top: statusBarHeight + 8,
           right: 8,
-          child: Opacity(
-            opacity: expandedOpacity,
-            child: _buildActionButton(
-              Icons.open_in_browser_rounded,
-              'Open in browser',
-              onOpenInBrowser,
+          child: IgnorePointer(
+            ignoring: expandedOpacity < 0.2,
+            child: Opacity(
+              opacity: expandedOpacity,
+              child: _buildFloatingButton(
+                icon: Icons.open_in_browser_rounded,
+                tooltip: 'Open on egdata.app',
+                onTap: onOpenInBrowser,
+              ),
             ),
           ),
         ),
@@ -323,157 +261,164 @@ class MobileOfferDetailHeader extends StatelessWidget {
     );
   }
 
-  Widget _buildHeroImage(BuildContext context) {
+  Widget _buildHeroImage() {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Image
-        if (wideImageUrl != null)
+        if (wideImageUrl != null && wideImageUrl!.isNotEmpty)
           ProgressiveImage(
             imageUrl: wideImageUrl!,
             fit: BoxFit.cover,
-            placeholderWidth: 50,
-            finalWidth: 800,
+            placeholderWidth: 48,
+            finalWidth: 900,
           )
         else
           Container(
-            color: AppColors.surfaceLight,
+            color: AppColors.card,
             child: const Center(
               child: Icon(
                 Icons.videogame_asset_rounded,
-                size: 64,
-                color: AppColors.textMuted,
+                size: 60,
+                color: AppColors.mutedForeground,
               ),
             ),
           ),
-        // Gradient overlay at top for status bar readability
+
+        // Top scrim for status bar legibility
         Positioned(
           left: 0,
           right: 0,
           top: 0,
-          height: statusBarHeight + 50,
-          child: Container(
+          height: statusBarHeight + 56,
+          child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  Colors.black.withValues(alpha: 0.5),
-                  Colors.black.withValues(alpha: 0.2),
+                  AppColors.background.withValues(alpha: 0.65),
+                  AppColors.background.withValues(alpha: 0.2),
                   Colors.transparent,
                 ],
               ),
             ),
           ),
         ),
-        // Gradient overlay at bottom
+
+        // Bottom scrim melting seamlessly into #13151B canvas
         Positioned(
           left: 0,
           right: 0,
           bottom: 0,
-          height: expandedHeight * 0.6,
-          child: Container(
+          height: expandedHeight * 0.65,
+          child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
+                stops: const [0.0, 0.55, 1.0],
                 colors: [
                   Colors.transparent,
-                  AppColors.background.withValues(alpha: 0.8),
+                  AppColors.background.withValues(alpha: 0.82),
                   AppColors.background,
                 ],
               ),
             ),
           ),
         ),
-        // Title and developer overlay
+
+        // Title and developer overlay (or clean shimmer when loading)
         Positioned(
           left: 16,
           right: 16,
-          bottom: 16,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                title ?? 'Loading...',
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                  shadows: [
-                    Shadow(
-                      offset: Offset(0, 2),
-                      blurRadius: 4,
-                      color: Colors.black54,
+          bottom: 14,
+          child: title == null
+              ? _buildTitleShimmer()
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title!,
+                      style: AppTypography.display(
+                        24,
+                        weight: FontWeight.w700,
+                        color: AppColors.foreground,
+                        height: 1.15,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ],
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (developerName != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  developerName!,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white.withValues(alpha: 0.8),
-                    shadows: const [
-                      Shadow(
-                        offset: Offset(0, 1),
-                        blurRadius: 2,
-                        color: Colors.black54,
+                    if (developerName != null && developerName!.isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      Text(
+                        developerName!,
+                        style: AppTypography.body(
+                          13.5,
+                          weight: FontWeight.w500,
+                          color: AppColors.mutedForeground,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
-                  ),
+                  ],
                 ),
-              ],
-            ],
-          ),
         ),
       ],
     );
   }
 
-  Widget _buildBackButton() {
-    return Padding(
-      padding: const EdgeInsets.all(8),
-      child: GestureDetector(
-        onTap: onBack,
-        child: Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(12),
+  Widget _buildTitleShimmer() {
+    return Shimmer(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SkeletonBox(
+            width: 220,
+            height: 24,
+            borderRadius: BorderRadius.circular(6),
           ),
-          child: const Icon(
-            Icons.arrow_back_rounded,
-            color: Colors.white,
-            size: 22,
+          const SizedBox(height: 8),
+          SkeletonBox(
+            width: 130,
+            height: 14,
+            borderRadius: BorderRadius.circular(4),
           ),
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildActionButton(IconData icon, String tooltip, VoidCallback onTap) {
+  Widget _buildFloatingButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
     return Padding(
-      padding: const EdgeInsets.all(8),
-      child: Tooltip(
-        message: tooltip,
-        child: GestureDetector(
-          onTap: onTap,
-          child: Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(12),
+      padding: const EdgeInsets.all(6),
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: Tooltip(
+          message: tooltip,
+          child: Material(
+            color: AppColors.popover.withValues(alpha: 0.78),
+            borderRadius: BorderRadius.circular(AppColors.radiusSmall),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppColors.radiusSmall),
+                  border: Border.all(color: AppColors.borderHairline),
+                ),
+                child: Icon(icon, color: AppColors.foreground, size: 20),
+              ),
             ),
-            child: Icon(icon, color: Colors.white, size: 22),
           ),
         ),
       ),

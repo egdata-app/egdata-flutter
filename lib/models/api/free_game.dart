@@ -1,6 +1,6 @@
 import 'offer.dart';
 
-/// Represents a free game offer from the EGData API
+/// Represents a free game offer from the egdata.app API
 class FreeGame {
   final String id;
   final String namespace;
@@ -59,79 +59,118 @@ class FreeGame {
   });
 
   factory FreeGame.fromJson(Map<String, dynamic> json) {
+    final giveawayMap = json['giveaway'] as Map<String, dynamic>?;
+    final fallbackEpoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+
     return FreeGame(
-      id: json['id'] as String,
-      namespace: json['namespace'] as String,
-      title: json['title'] as String,
+      id:
+          (json['id'] as String?) ??
+          (giveawayMap?['offerId'] as String?) ??
+          (giveawayMap?['id'] as String?) ??
+          '',
+      namespace:
+          (json['namespace'] as String?) ??
+          (giveawayMap?['namespace'] as String?) ??
+          '',
+      title:
+          (json['title'] as String?) ??
+          (giveawayMap?['title'] as String?) ??
+          '',
       description: (json['description'] as String?) ?? '',
       offerType: (json['offerType'] as String?) ?? 'UNKNOWN',
-      effectiveDate: DateTime.parse(json['effectiveDate'] as String),
-      creationDate: DateTime.parse(json['creationDate'] as String),
-      lastModifiedDate: DateTime.parse(json['lastModifiedDate'] as String),
+      effectiveDate: _parseDateOr(json['effectiveDate'], fallbackEpoch),
+      creationDate: _parseDateOr(json['creationDate'], fallbackEpoch),
+      lastModifiedDate: _parseDateOr(json['lastModifiedDate'], fallbackEpoch),
       isCodeRedemptionOnly: (json['isCodeRedemptionOnly'] as bool?) ?? false,
       keyImages:
           (json['keyImages'] as List<dynamic>?)
-              ?.map((e) => KeyImage.fromJson(e as Map<String, dynamic>))
+              ?.whereType<Map<String, dynamic>>()
+              .map(KeyImage.fromJson)
               .toList() ??
           [],
-      seller: Seller.fromJson(json['seller'] as Map<String, dynamic>),
+      seller: json['seller'] is Map<String, dynamic>
+          ? Seller.fromJson(json['seller'] as Map<String, dynamic>)
+          : Seller(id: '', name: ''),
       productSlug: json['productSlug'] as String?,
       urlSlug: (json['urlSlug'] as String?) ?? '',
       url: json['url'] as String?,
       tags:
           (json['tags'] as List<dynamic>?)
-              ?.map((e) => Tag.fromJson(e as Map<String, dynamic>))
+              ?.whereType<Map<String, dynamic>>()
+              .map(Tag.fromJson)
               .toList() ??
           [],
       items:
           (json['items'] as List<dynamic>?)
-              ?.map((e) => OfferItem.fromJson(e as Map<String, dynamic>))
+              ?.whereType<Map<String, dynamic>>()
+              .map(OfferItem.fromJson)
               .toList() ??
           [],
-      categories: (json['categories'] as List<dynamic>?)?.cast<String>() ?? [],
+      categories:
+          (json['categories'] as List<dynamic>?)
+              ?.whereType<String>()
+              .toList() ??
+          [],
       developerDisplayName: (json['developerDisplayName'] as String?) ?? '',
       publisherDisplayName: (json['publisherDisplayName'] as String?) ?? '',
-      releaseDate: json['releaseDate'] != null
-          ? DateTime.parse(json['releaseDate'] as String)
-          : null,
-      pcReleaseDate: json['pcReleaseDate'] != null
-          ? DateTime.parse(json['pcReleaseDate'] as String)
-          : null,
-      viewableDate: DateTime.parse(json['viewableDate'] as String),
+      releaseDate: _tryParseDate(json['releaseDate']),
+      pcReleaseDate: _tryParseDate(json['pcReleaseDate']),
+      viewableDate: _parseDateOr(json['viewableDate'], fallbackEpoch),
       countriesBlacklist: (json['countriesBlacklist'] as List<dynamic>?)
-          ?.cast<String>(),
+          ?.whereType<String>()
+          .toList(),
       refundType: (json['refundType'] as String?) ?? 'NON_REFUNDABLE',
-      giveaway: json['giveaway'] != null
-          ? Giveaway.fromJson(json['giveaway'] as Map<String, dynamic>)
-          : null,
-      price: json['price'] != null
+      giveaway: giveawayMap != null ? Giveaway.fromJson(giveawayMap) : null,
+      price: json['price'] is Map<String, dynamic>
           ? FreeGamePrice.fromJson(json['price'] as Map<String, dynamic>)
           : null,
     );
+  }
+
+  static DateTime? _tryParseDate(dynamic value) {
+    if (value is String && value.isNotEmpty) {
+      return DateTime.tryParse(value);
+    }
+    return null;
+  }
+
+  static DateTime _parseDateOr(dynamic value, DateTime fallback) {
+    return _tryParseDate(value) ?? fallback;
   }
 }
 
 class Giveaway {
   final String? id;
+  final String? offerId;
   final String? namespace;
+  final String? platform;
   final DateTime startDate;
   final DateTime endDate;
   final String? title;
 
   Giveaway({
     this.id,
+    this.offerId,
     this.namespace,
+    this.platform,
     required this.startDate,
     required this.endDate,
     this.title,
   });
 
   factory Giveaway.fromJson(Map<String, dynamic> json) {
+    final fallbackEpoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
     return Giveaway(
-      id: json['id'] as String?,
+      id: (json['id'] as String?) ?? (json['_id'] as String?),
+      offerId: json['offerId'] as String?,
       namespace: json['namespace'] as String?,
-      startDate: DateTime.parse(json['startDate'] as String),
-      endDate: DateTime.parse(json['endDate'] as String),
+      platform: json['platform'] as String?,
+      startDate: json['startDate'] is String
+          ? (DateTime.tryParse(json['startDate'] as String) ?? fallbackEpoch)
+          : fallbackEpoch,
+      endDate: json['endDate'] is String
+          ? (DateTime.tryParse(json['endDate'] as String) ?? fallbackEpoch)
+          : fallbackEpoch,
       title: json['title'] as String?,
     );
   }
@@ -139,7 +178,9 @@ class Giveaway {
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      'offerId': offerId,
       'namespace': namespace,
+      'platform': platform,
       'startDate': startDate.toIso8601String(),
       'endDate': endDate.toIso8601String(),
       'title': title,
@@ -205,10 +246,23 @@ class FreeGamePrice {
   });
 
   factory FreeGamePrice.fromJson(Map<String, dynamic> json) {
+    final inner =
+        (json['totalPrice'] as Map<String, dynamic>?) ??
+        (json['price'] as Map<String, dynamic>?) ??
+        json;
     return FreeGamePrice(
-      currencyCode: (json['currencyCode'] as String?) ?? 'USD',
-      originalPrice: (json['originalPrice'] as int?) ?? 0,
-      discountPrice: (json['discountPrice'] as int?) ?? 0,
+      currencyCode:
+          (inner['currencyCode'] as String?) ??
+          (json['currencyCode'] as String?) ??
+          'USD',
+      originalPrice:
+          (inner['originalPrice'] as num?)?.toInt() ??
+          (json['originalPrice'] as num?)?.toInt() ??
+          0,
+      discountPrice:
+          (inner['discountPrice'] as num?)?.toInt() ??
+          (json['discountPrice'] as num?)?.toInt() ??
+          0,
     );
   }
 }

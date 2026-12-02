@@ -1,9 +1,11 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
-import '../main.dart';
-import '../models/api/offer_details.dart';
 
-// Achievements bottom sheet with filters
+import '../models/api/offer_details.dart';
+import '../theme/app_theme.dart';
+import '../utils/image_utils.dart';
+
 enum AchievementSortBy { name, xp, tier }
 
 enum AchievementFilter { all, visible, hidden }
@@ -27,13 +29,38 @@ extension AchievementTierExtension on AchievementTier {
   Color get color {
     switch (this) {
       case AchievementTier.platinum:
-        return const Color(0xFFE5E4E2); // Platinum silver
+        return AppColors.platinum;
       case AchievementTier.gold:
-        return const Color(0xFFFFD700); // Gold
+        return AppColors.gold;
       case AchievementTier.silver:
-        return const Color(0xFFC0C0C0); // Silver
+        return AppColors.silver;
       case AchievementTier.bronze:
-        return const Color(0xFFCD7F32); // Bronze
+        return AppColors.bronze;
+    }
+  }
+
+  List<Color> get gradientColors {
+    switch (this) {
+      case AchievementTier.platinum:
+        return [
+          AppColors.platinum.withValues(alpha: 0.30),
+          AppColors.primary.withValues(alpha: 0.14),
+        ];
+      case AchievementTier.gold:
+        return [
+          AppColors.gold.withValues(alpha: 0.28),
+          AppColors.amber.withValues(alpha: 0.12),
+        ];
+      case AchievementTier.silver:
+        return [
+          AppColors.silver.withValues(alpha: 0.25),
+          AppColors.muted.withValues(alpha: 0.35),
+        ];
+      case AchievementTier.bronze:
+        return [
+          AppColors.bronze.withValues(alpha: 0.28),
+          AppColors.bronze.withValues(alpha: 0.10),
+        ];
     }
   }
 
@@ -58,7 +85,8 @@ extension AchievementTierExtension on AchievementTier {
   }
 }
 
-/// Achievements bottom sheet with search, filter, and sort capabilities
+/// Achievements bottom sheet with real achievement artwork, rarity badge
+/// gradients from [AppColors], search, filter, and sort controls.
 class AchievementsBottomSheet extends HookWidget {
   final List<Achievement> achievements;
 
@@ -68,30 +96,25 @@ class AchievementsBottomSheet extends HookWidget {
   Widget build(BuildContext context) {
     final bottomPadding = MediaQuery.of(context).padding.bottom;
 
-    // State management with hooks
     final sortBy = useState(AchievementSortBy.tier);
     final filter = useState(AchievementFilter.all);
     final searchQuery = useState('');
     final searchController = useTextEditingController();
 
-    // Memoized total XP
     final totalXp = useMemoized(
       () => achievements.fold<int>(0, (sum, a) => sum + a.xp),
       [achievements],
     );
 
-    // Memoized filtered and sorted achievements
     final filteredAchievements = useMemoized(() {
       var list = achievements.toList();
 
-      // Apply filter
       if (filter.value == AchievementFilter.visible) {
         list = list.where((a) => !a.hidden).toList();
       } else if (filter.value == AchievementFilter.hidden) {
         list = list.where((a) => a.hidden).toList();
       }
 
-      // Apply search
       if (searchQuery.value.isNotEmpty) {
         final query = searchQuery.value.toLowerCase();
         list = list
@@ -104,18 +127,14 @@ class AchievementsBottomSheet extends HookWidget {
             .toList();
       }
 
-      // Apply sort
       switch (sortBy.value) {
         case AchievementSortBy.name:
           list.sort(
             (a, b) => a.unlockedDisplayName.compareTo(b.unlockedDisplayName),
           );
-          break;
         case AchievementSortBy.xp:
           list.sort((a, b) => b.xp.compareTo(a.xp));
-          break;
         case AchievementSortBy.tier:
-          // Sort by tier (Platinum first), then by XP within tier
           list.sort((a, b) {
             final tierA = AchievementTierExtension.fromXp(a.xp);
             final tierB = AchievementTierExtension.fromXp(b.xp);
@@ -123,45 +142,55 @@ class AchievementsBottomSheet extends HookWidget {
             if (tierCompare != 0) return tierCompare;
             return b.xp.compareTo(a.xp);
           });
-          break;
       }
 
       return list;
     }, [achievements, sortBy.value, filter.value, searchQuery.value]);
 
     return Container(
-      height: MediaQuery.of(context).size.height * 0.85,
-      decoration: const BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      height: MediaQuery.of(context).size.height * 0.86,
+      decoration: BoxDecoration(
+        color: AppColors.popover,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(AppColors.radiusLarge),
+        ),
+        border: Border(
+          top: BorderSide(color: AppColors.borderHairline, width: 1),
+        ),
       ),
       child: Column(
         children: [
           // Handle bar
           Container(
-            margin: const EdgeInsets.only(top: 12),
-            width: 40,
+            margin: const EdgeInsets.only(top: 10, bottom: 4),
+            width: 38,
             height: 4,
             decoration: BoxDecoration(
-              color: AppColors.border,
+              color: AppColors.borderLight,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
+
           // Header
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 10, 8, 12),
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(9),
                   decoration: BoxDecoration(
-                    color: AppColors.warning.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
+                    gradient: LinearGradient(
+                      colors: AchievementTier.gold.gradientColors,
+                    ),
+                    borderRadius: BorderRadius.circular(AppColors.radiusSmall),
+                    border: Border.all(
+                      color: AppColors.gold.withValues(alpha: 0.35),
+                    ),
                   ),
                   child: const Icon(
                     Icons.emoji_events_rounded,
-                    color: AppColors.warning,
-                    size: 24,
+                    color: AppColors.gold,
+                    size: 22,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -169,19 +198,20 @@ class AchievementsBottomSheet extends HookWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Achievements',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
+                        style: AppTypography.display(
+                          18,
+                          weight: FontWeight.w700,
+                          color: AppColors.foreground,
                         ),
                       ),
                       Text(
-                        '${achievements.length} total • $totalXp XP',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textMuted,
+                        '${achievements.length} total · $totalXp XP',
+                        style: AppTypography.body(
+                          12,
+                          color: AppColors.mutedForeground,
+                          tabularFigures: true,
                         ),
                       ),
                     ],
@@ -190,37 +220,35 @@ class AchievementsBottomSheet extends HookWidget {
                 IconButton(
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.close_rounded),
-                  color: AppColors.textMuted,
+                  color: AppColors.mutedForeground,
+                  tooltip: 'Close',
                 ),
               ],
             ),
           ),
-          const Divider(height: 1, color: AppColors.border),
+          Divider(height: 1, color: AppColors.borderHairline),
+
           // Search bar
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
             child: TextField(
               controller: searchController,
               onChanged: (value) => searchQuery.value = value,
               decoration: InputDecoration(
                 hintText: 'Search achievements...',
-                hintStyle: const TextStyle(color: AppColors.textMuted),
-                filled: true,
-                fillColor: AppColors.surfaceLight,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
                 prefixIcon: const Icon(
                   Icons.search_rounded,
-                  color: AppColors.textMuted,
+                  color: AppColors.mutedForeground,
+                  size: 20,
                 ),
                 suffixIcon: searchQuery.value.isNotEmpty
                     ? IconButton(
                         icon: const Icon(
                           Icons.clear_rounded,
-                          color: AppColors.textMuted,
+                          color: AppColors.mutedForeground,
+                          size: 18,
                         ),
+                        tooltip: 'Clear search',
                         onPressed: () {
                           searchController.clear();
                           searchQuery.value = '';
@@ -228,36 +256,41 @@ class AchievementsBottomSheet extends HookWidget {
                       )
                     : null,
               ),
-              style: const TextStyle(color: AppColors.textPrimary),
+              style: AppTypography.body(14, color: AppColors.foreground),
             ),
           ),
-          // Filter and sort controls
+
+          // Filter & sort dropdowns
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
-                // Filter dropdown
                 Expanded(child: _buildFilterDropdown(filter)),
-                const SizedBox(width: 12),
-                // Sort dropdown
+                const SizedBox(width: 10),
                 Expanded(child: _buildSortDropdown(sortBy)),
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+
           // Results count
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              '${filteredAchievements.length} achievement${filteredAchievements.length == 1 ? '' : 's'}',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${filteredAchievements.length} achievement${filteredAchievements.length == 1 ? '' : 's'}',
+                style: AppTypography.body(
+                  12,
+                  weight: FontWeight.w600,
+                  color: AppColors.mutedForeground,
+                  tabularFigures: true,
+                ),
               ),
             ),
           ),
           const SizedBox(height: 8),
+
           // Achievements list
           Expanded(
             child: filteredAchievements.isEmpty
@@ -270,11 +303,9 @@ class AchievementsBottomSheet extends HookWidget {
                     ),
                     itemCount: filteredAchievements.length,
                     separatorBuilder: (context, index) =>
-                        const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final achievement = filteredAchievements[index];
-                      return _buildAchievementCard(achievement);
-                    },
+                        const SizedBox(height: 10),
+                    itemBuilder: (context, index) =>
+                        _buildAchievementCard(filteredAchievements[index]),
                   ),
           ),
         ],
@@ -284,22 +315,25 @@ class AchievementsBottomSheet extends HookWidget {
 
   Widget _buildFilterDropdown(ValueNotifier<AchievementFilter> filter) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: AppColors.surfaceLight,
-        borderRadius: BorderRadius.circular(12),
+        color: AppColors.cardTranslucent,
+        borderRadius: BorderRadius.circular(AppColors.radiusSmall),
+        border: Border.all(color: AppColors.borderSubtle),
       ),
       child: DropdownButton<AchievementFilter>(
         value: filter.value,
-        onChanged: (value) => filter.value = value!,
+        onChanged: (value) {
+          if (value != null) filter.value = value;
+        },
         isExpanded: true,
         underline: const SizedBox.shrink(),
         icon: const Icon(
-          Icons.arrow_drop_down_rounded,
-          color: AppColors.textMuted,
+          Icons.keyboard_arrow_down_rounded,
+          color: AppColors.mutedForeground,
         ),
-        dropdownColor: AppColors.surface,
-        style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+        dropdownColor: AppColors.popover,
+        style: AppTypography.body(13, color: AppColors.foreground),
         items: const [
           DropdownMenuItem(
             value: AchievementFilter.all,
@@ -320,22 +354,25 @@ class AchievementsBottomSheet extends HookWidget {
 
   Widget _buildSortDropdown(ValueNotifier<AchievementSortBy> sortBy) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: AppColors.surfaceLight,
-        borderRadius: BorderRadius.circular(12),
+        color: AppColors.cardTranslucent,
+        borderRadius: BorderRadius.circular(AppColors.radiusSmall),
+        border: Border.all(color: AppColors.borderSubtle),
       ),
       child: DropdownButton<AchievementSortBy>(
         value: sortBy.value,
-        onChanged: (value) => sortBy.value = value!,
+        onChanged: (value) {
+          if (value != null) sortBy.value = value;
+        },
         isExpanded: true,
         underline: const SizedBox.shrink(),
         icon: const Icon(
-          Icons.arrow_drop_down_rounded,
-          color: AppColors.textMuted,
+          Icons.keyboard_arrow_down_rounded,
+          color: AppColors.mutedForeground,
         ),
-        dropdownColor: AppColors.surface,
-        style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+        dropdownColor: AppColors.popover,
+        style: AppTypography.body(13, color: AppColors.foreground),
         items: const [
           DropdownMenuItem(
             value: AchievementSortBy.tier,
@@ -361,22 +398,22 @@ class AchievementsBottomSheet extends HookWidget {
         children: [
           Icon(
             Icons.search_off_rounded,
-            size: 64,
-            color: AppColors.textMuted.withValues(alpha: 0.5),
+            size: 52,
+            color: AppColors.mutedForeground.withValues(alpha: 0.5),
           ),
-          const SizedBox(height: 16),
-          const Text(
+          const SizedBox(height: 12),
+          Text(
             'No achievements found',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary,
+            style: AppTypography.display(
+              15,
+              weight: FontWeight.w600,
+              color: AppColors.foreground,
             ),
           ),
-          const SizedBox(height: 8),
-          const Text(
+          const SizedBox(height: 6),
+          Text(
             'Try adjusting your search or filters',
-            style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+            style: AppTypography.body(13, color: AppColors.mutedForeground),
           ),
         ],
       ),
@@ -385,52 +422,68 @@ class AchievementsBottomSheet extends HookWidget {
 
   Widget _buildAchievementCard(Achievement achievement) {
     final tier = AchievementTierExtension.fromXp(achievement.xp);
+    final iconUrl = achievement.unlockedIconLink.isNotEmpty
+        ? achievement.unlockedIconLink
+        : achievement.lockedIconLink;
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
+        color: AppColors.cardTranslucent,
+        borderRadius: BorderRadius.circular(AppColors.radiusMedium),
         border: Border.all(
           color: achievement.hidden
-              ? AppColors.border
-              : tier.color.withValues(alpha: 0.3),
+              ? AppColors.borderHairline
+              : tier.color.withValues(alpha: 0.32),
         ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Trophy icon
+          // Actual achievement icon with rarity gradient frame & trophy fallback
           Container(
-            padding: const EdgeInsets.all(10),
+            width: 52,
+            height: 52,
             decoration: BoxDecoration(
-              color: tier.color.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(10),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: tier.gradientColors,
+              ),
+              borderRadius: BorderRadius.circular(AppColors.radiusSmall),
+              border: Border.all(color: tier.color.withValues(alpha: 0.45)),
             ),
-            child: Icon(
-              Icons.emoji_events_rounded,
-              color: tier.color,
-              size: 28,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: iconUrl.isNotEmpty
+                  ? CachedNetworkImage(
+                      imageUrl: ImageUtils.getThumbnailUrl(iconUrl, size: 128),
+                      fit: BoxFit.cover,
+                      placeholder: (context, url) => _buildTrophyFallback(tier),
+                      errorWidget: (context, url, error) =>
+                          _buildTrophyFallback(tier),
+                    )
+                  : _buildTrophyFallback(tier),
             ),
           ),
           const SizedBox(width: 12),
+
           // Achievement details
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Name and hidden badge
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: Text(
                         achievement.unlockedDisplayName,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                          height: 1.3,
+                        style: AppTypography.display(
+                          14.5,
+                          weight: FontWeight.w700,
+                          color: AppColors.foreground,
+                          height: 1.25,
                         ),
                       ),
                     ),
@@ -442,77 +495,94 @@ class AchievementsBottomSheet extends HookWidget {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.textMuted.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(4),
+                          color: AppColors.muted,
+                          borderRadius: BorderRadius.circular(
+                            AppColors.radiusXs,
+                          ),
+                          border: Border.all(color: AppColors.borderHairline),
                         ),
-                        child: const Text(
+                        child: Text(
                           'HIDDEN',
-                          style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textMuted,
-                            letterSpacing: 0.5,
+                          style: AppTypography.body(
+                            9.5,
+                            weight: FontWeight.w700,
+                            color: AppColors.mutedForeground,
                           ),
                         ),
                       ),
                     ],
                   ],
                 ),
-                const SizedBox(height: 6),
-                // Description
-                Text(
-                  achievement.unlockedDescription,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textSecondary,
-                    height: 1.4,
-                  ),
-                ),
-                // Flavor text
-                if (achievement.flavorText.isNotEmpty) ...[
-                  const SizedBox(height: 6),
+                if (achievement.unlockedDescription.isNotEmpty) ...[
+                  const SizedBox(height: 4),
                   Text(
-                    achievement.flavorText,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontStyle: FontStyle.italic,
-                      color: AppColors.textMuted.withValues(alpha: 0.8),
-                      height: 1.3,
+                    achievement.unlockedDescription,
+                    style: AppTypography.body(
+                      12.5,
+                      color: AppColors.mutedForeground,
+                      height: 1.4,
                     ),
                   ),
                 ],
+                if (achievement.flavorText.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    achievement.flavorText,
+                    style: AppTypography.body(
+                      11.5,
+                      color: AppColors.textMuted,
+                      height: 1.35,
+                    ).copyWith(fontStyle: FontStyle.italic),
+                  ),
+                ],
                 const SizedBox(height: 10),
-                // XP and tier
-                Row(
+                // Rarity gradient badge, XP, and unlock %
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
-                        vertical: 4,
+                        vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: tier.color.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(6),
+                        gradient: LinearGradient(colors: tier.gradientColors),
+                        borderRadius: BorderRadius.circular(
+                          AppColors.radiusPill,
+                        ),
+                        border: Border.all(
+                          color: tier.color.withValues(alpha: 0.45),
+                        ),
                       ),
                       child: Text(
                         tier.label,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
+                        style: AppTypography.body(
+                          10.5,
+                          weight: FontWeight.w700,
                           color: tier.color,
-                          letterSpacing: 0.3,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Text(
                       '${achievement.xp} XP',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary,
+                      style: AppTypography.body(
+                        12,
+                        weight: FontWeight.w600,
+                        color: AppColors.foreground,
+                        tabularFigures: true,
                       ),
                     ),
+                    if (achievement.completedPercent > 0)
+                      Text(
+                        '${achievement.completedPercent.toStringAsFixed(1)}% unlocked',
+                        style: AppTypography.body(
+                          11.5,
+                          color: AppColors.mutedForeground,
+                          tabularFigures: true,
+                        ),
+                      ),
                   ],
                 ),
               ],
@@ -520,6 +590,12 @@ class AchievementsBottomSheet extends HookWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildTrophyFallback(AchievementTier tier) {
+    return Center(
+      child: Icon(Icons.emoji_events_rounded, color: tier.color, size: 26),
     );
   }
 }

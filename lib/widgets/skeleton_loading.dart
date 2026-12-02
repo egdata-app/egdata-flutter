@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
-import '../main.dart';
 
-/// A shimmer effect widget for skeleton loading states
+import '../theme/app_theme.dart';
+
+/// A shimmer effect widget for skeleton loading states tuned to the egdata.app
+/// navy-slate palette.
 class Shimmer extends StatefulWidget {
   final Widget child;
   final Duration period;
@@ -9,7 +11,7 @@ class Shimmer extends StatefulWidget {
   const Shimmer({
     super.key,
     required this.child,
-    this.period = const Duration(milliseconds: 1500),
+    this.period = const Duration(milliseconds: 1400),
   });
 
   @override
@@ -44,9 +46,9 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
               begin: Alignment.topLeft,
               end: Alignment.centerRight,
               colors: const [
-                Color(0xFF1A1A1A),
-                Color(0xFF2A2A2A),
-                Color(0xFF1A1A1A),
+                AppColors.card,
+                AppColors.accentSurface,
+                AppColors.card,
               ],
               stops: [
                 _controller.value - 0.3,
@@ -63,7 +65,7 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
   }
 }
 
-/// Base skeleton box with rounded corners
+/// Base skeleton box with rounded corners.
 class SkeletonBox extends StatelessWidget {
   final double? width;
   final double? height;
@@ -77,14 +79,95 @@ class SkeletonBox extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: borderRadius ?? BorderRadius.circular(8),
+        color: AppColors.muted,
+        borderRadius:
+            borderRadius ?? BorderRadius.circular(AppColors.radiusSmall),
       ),
     );
   }
 }
 
-/// Skeleton for action buttons row (Follow + Epic Store buttons)
+/// Skeleton placeholder matching [OfferPosterCard]'s 3:4 portrait aspect ratio.
+class SkeletonPosterCard extends StatelessWidget {
+  final double? width;
+
+  const SkeletonPosterCard({super.key, this.width});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget box = AspectRatio(
+      aspectRatio: 3 / 4,
+      child: Shimmer(
+        child: Container(
+          decoration: BoxDecoration(
+            color: AppColors.cardTranslucent,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.borderHairline),
+          ),
+        ),
+      ),
+    );
+    if (width != null) {
+      box = SizedBox(width: width, child: box);
+    }
+    return box;
+  }
+}
+
+/// Skeleton placeholder matching [OfferListTile].
+class SkeletonListTile extends StatelessWidget {
+  const SkeletonListTile({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Shimmer(
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.cardTranslucent,
+          borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+          border: Border.all(color: AppColors.borderHairline),
+        ),
+        child: Row(
+          children: [
+            SkeletonBox(
+              width: 112,
+              height: 63,
+              borderRadius: BorderRadius.circular(AppColors.radiusSmall),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SkeletonBox(
+                    width: double.infinity,
+                    height: 15,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  const SizedBox(height: 6),
+                  SkeletonBox(
+                    width: 120,
+                    height: 11,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  const SizedBox(height: 8),
+                  SkeletonBox(
+                    width: 72,
+                    height: 16,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Skeleton for action buttons row (Follow + Epic Store buttons).
 class SkeletonActionButtons extends StatelessWidget {
   const SkeletonActionButtons({super.key});
 
@@ -96,14 +179,14 @@ class SkeletonActionButtons extends StatelessWidget {
           Expanded(
             child: SkeletonBox(
               height: 44,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(AppColors.radiusSmall),
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: SkeletonBox(
               height: 44,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(AppColors.radiusSmall),
             ),
           ),
         ],
@@ -112,7 +195,7 @@ class SkeletonActionButtons extends StatelessWidget {
   }
 }
 
-/// Skeleton for ratings card
+/// Skeleton for ratings card.
 class SkeletonRatingsCard extends StatelessWidget {
   const SkeletonRatingsCard({super.key});
 
@@ -122,35 +205,31 @@ class SkeletonRatingsCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
+          color: AppColors.cardTranslucent,
+          borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+          border: Border.all(color: AppColors.borderHairline),
         ),
-        child: Column(
+        child: Row(
           children: [
-            Row(
-              children: [
-                const SkeletonBox(width: 60, height: 60),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SkeletonBox(
-                        width: double.infinity,
-                        height: 16,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      const SizedBox(height: 8),
-                      SkeletonBox(
-                        width: 120,
-                        height: 14,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ],
+            const SkeletonBox(width: 60, height: 60),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SkeletonBox(
+                    width: double.infinity,
+                    height: 16,
+                    borderRadius: BorderRadius.circular(4),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  SkeletonBox(
+                    width: 120,
+                    height: 14,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -159,7 +238,7 @@ class SkeletonRatingsCard extends StatelessWidget {
   }
 }
 
-/// Skeleton for price history widget
+/// Skeleton for price history widget.
 class SkeletonPriceHistory extends StatelessWidget {
   const SkeletonPriceHistory({super.key});
 
@@ -169,15 +248,15 @@ class SkeletonPriceHistory extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
+          color: AppColors.cardTranslucent,
+          borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+          border: Border.all(color: AppColors.borderHairline),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SkeletonBox(
-              width: 100,
+              width: 110,
               height: 20,
               borderRadius: BorderRadius.circular(4),
             ),
@@ -185,7 +264,7 @@ class SkeletonPriceHistory extends StatelessWidget {
             SkeletonBox(
               width: double.infinity,
               height: 150,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(AppColors.radiusSmall),
             ),
           ],
         ),
@@ -194,7 +273,7 @@ class SkeletonPriceHistory extends StatelessWidget {
   }
 }
 
-/// Skeleton for description section
+/// Skeleton for description section.
 class SkeletonDescription extends StatelessWidget {
   const SkeletonDescription({super.key});
 
@@ -233,7 +312,7 @@ class SkeletonDescription extends StatelessWidget {
   }
 }
 
-/// Skeleton for features section (chip grid)
+/// Skeleton for features section (chip grid).
 class SkeletonFeatures extends StatelessWidget {
   const SkeletonFeatures({super.key});
 
@@ -246,9 +325,9 @@ class SkeletonFeatures extends StatelessWidget {
         children: List.generate(
           6,
           (index) => SkeletonBox(
-            width: 80 + (index % 3) * 20.0, // Varying widths
+            width: 80 + (index % 3) * 20.0,
             height: 32,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(AppColors.radiusPill),
           ),
         ),
       ),
@@ -256,7 +335,7 @@ class SkeletonFeatures extends StatelessWidget {
   }
 }
 
-/// Skeleton for horizontal scrolling lists (screenshots, related offers)
+/// Skeleton for horizontal scrolling lists (screenshots, related offers).
 class SkeletonHorizontalList extends StatelessWidget {
   final double itemWidth;
   final double itemHeight;
@@ -283,7 +362,7 @@ class SkeletonHorizontalList extends StatelessWidget {
               child: SkeletonBox(
                 width: itemWidth,
                 height: itemHeight,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(AppColors.radiusMedium),
               ),
             );
           },
@@ -293,7 +372,7 @@ class SkeletonHorizontalList extends StatelessWidget {
   }
 }
 
-/// Skeleton for details section
+/// Skeleton for details section.
 class SkeletonDetails extends StatelessWidget {
   const SkeletonDetails({super.key});
 
@@ -303,9 +382,9 @@ class SkeletonDetails extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
+          color: AppColors.cardTranslucent,
+          borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+          border: Border.all(color: AppColors.borderHairline),
         ),
         child: Column(
           children: List.generate(
@@ -335,7 +414,7 @@ class SkeletonDetails extends StatelessWidget {
   }
 }
 
-/// Full page skeleton for offer detail page
+/// Full page skeleton for offer detail page.
 class OfferDetailSkeleton extends StatelessWidget {
   const OfferDetailSkeleton({super.key});
 
@@ -346,51 +425,38 @@ class OfferDetailSkeleton extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Action buttons
           const SkeletonActionButtons(),
           const SizedBox(height: 24),
-
-          // Ratings card
           const SkeletonRatingsCard(),
           const SizedBox(height: 24),
-
-          // Price section
           const SkeletonPriceHistory(),
           const SizedBox(height: 24),
-
-          // Description section
-          SkeletonBox(
-            width: 60,
-            height: 18,
-            borderRadius: BorderRadius.circular(4),
-          ),
-          const SizedBox(height: 12),
-          const SkeletonDescription(),
-          const SizedBox(height: 24),
-
-          // Features section
           SkeletonBox(
             width: 70,
             height: 18,
             borderRadius: BorderRadius.circular(4),
           ),
           const SizedBox(height: 12),
+          const SkeletonDescription(),
+          const SizedBox(height: 24),
+          SkeletonBox(
+            width: 80,
+            height: 18,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          const SizedBox(height: 12),
           const SkeletonFeatures(),
           const SizedBox(height: 24),
-
-          // Screenshots section
           SkeletonBox(
-            width: 90,
+            width: 100,
             height: 18,
             borderRadius: BorderRadius.circular(4),
           ),
           const SizedBox(height: 12),
           const SkeletonHorizontalList(itemWidth: 320, itemHeight: 180),
           const SizedBox(height: 24),
-
-          // Details section
           SkeletonBox(
-            width: 60,
+            width: 70,
             height: 18,
             borderRadius: BorderRadius.circular(4),
           ),

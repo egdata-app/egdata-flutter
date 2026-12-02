@@ -59,8 +59,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIntent(intent)
-        sendOfferToFlutter()
+        dispatchPendingIntentToFlutter()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -162,6 +163,7 @@ class MainActivity : FlutterActivity() {
         // Handle widget action
         if (intent.action == "com.ignacioaldama.egdata.ACTION_OPEN_OFFER") {
             pendingOfferId = intent.getStringExtra("offerId")
+            pendingAction = "open_offer"
             Log.d("MainActivity", "Received offerId from widget: $pendingOfferId")
         }
 
@@ -178,11 +180,14 @@ class MainActivity : FlutterActivity() {
                 }
                 "free-games" -> {
                     // egdata://free-games
+                    pendingOfferId = null
                     pendingAction = "free_games"
                     Log.d("MainActivity", "Deep link: open free games")
                 }
                 "home" -> {
-                    // egdata://home - just open the app
+                    // egdata://home
+                    pendingOfferId = null
+                    pendingAction = "home"
                     Log.d("MainActivity", "Deep link: open home")
                 }
             }
@@ -195,7 +200,12 @@ class MainActivity : FlutterActivity() {
             Log.d("MainActivity", "Received action from wear tile (extras): $action")
             when (action) {
                 "free_games" -> {
+                    pendingOfferId = null
                     pendingAction = "free_games"
+                }
+                "home" -> {
+                    pendingOfferId = null
+                    pendingAction = "home"
                 }
                 "open_offer" -> {
                     pendingOfferId = intent.getStringExtra("offerId")
@@ -206,12 +216,30 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun sendOfferToFlutter() {
-        if (pendingOfferId != null) {
-            flutterEngine?.dartExecutor?.binaryMessenger?.let {
-                MethodChannel(it, CHANNEL).invokeMethod("onOfferSelected", pendingOfferId)
-                pendingOfferId = null
-            }
+    private fun dispatchPendingIntentToFlutter() {
+        val messenger = flutterEngine?.dartExecutor?.binaryMessenger ?: return
+        val channel = MethodChannel(messenger, CHANNEL)
+
+        if (pendingOfferId != null && (pendingAction == null || pendingAction == "open_offer")) {
+            val offerId = pendingOfferId
+            pendingOfferId = null
+            pendingAction = null
+            channel.invokeMethod("onOfferSelected", offerId)
+            return
+        }
+
+        if (pendingAction != null) {
+            val action = pendingAction
+            val offerId = pendingOfferId
+            pendingAction = null
+            pendingOfferId = null
+            channel.invokeMethod(
+                "onAction",
+                mapOf(
+                    "action" to action,
+                    "offerId" to offerId
+                )
+            )
         }
     }
 

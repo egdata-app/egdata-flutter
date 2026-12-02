@@ -1,36 +1,75 @@
-/// Represents a paginated changelog response from the EGData API
+/// Represents a paginated changelog response from the egdata.app API
 class ChangelogResponse {
   final List<ChangelogItem> elements;
-  final int page;
+  final String? nextCursor;
+  final bool hasMore;
+  final int total;
   final int limit;
-  final int totalCount;
-  final int totalPages;
-  final bool hasNextPage;
-  final bool hasPreviousPage;
 
   ChangelogResponse({
     required this.elements,
-    required this.page,
-    required this.limit,
-    required this.totalCount,
-    required this.totalPages,
-    required this.hasNextPage,
-    required this.hasPreviousPage,
+    this.nextCursor,
+    this.hasMore = false,
+    this.total = 0,
+    this.limit = 10,
   });
 
+  /// Alias for [total] retained for legacy widget compatibility.
+  int get totalCount => total;
+
+  /// Alias for [hasMore] retained for legacy widget compatibility.
+  bool get hasNextPage => hasMore;
+
   factory ChangelogResponse.fromJson(Map<String, dynamic> json) {
+    final rawElements = json['data'] ?? json['elements'];
+    final elements = rawElements is List<dynamic>
+        ? rawElements
+              .whereType<Map<String, dynamic>>()
+              .map(ChangelogItem.fromJson)
+              .toList()
+        : <ChangelogItem>[];
+
+    final meta = json['meta'] as Map<String, dynamic>?;
+    final pagination = meta?['pagination'] as Map<String, dynamic>?;
+
+    if (pagination != null) {
+      final cursor = pagination['nextCursor'] as String?;
+      return ChangelogResponse(
+        elements: elements,
+        nextCursor: cursor,
+        hasMore: (pagination['hasMore'] as bool?) ?? (cursor != null),
+        total: (pagination['total'] as num?)?.toInt() ?? elements.length,
+        limit: (pagination['limit'] as num?)?.toInt() ?? 10,
+      );
+    }
+
+    final cursor = json['nextCursor'] as String?;
     return ChangelogResponse(
-      elements:
-          (json['elements'] as List<dynamic>?)
-              ?.map((e) => ChangelogItem.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          [],
-      page: (json['page'] as int?) ?? 1,
-      limit: (json['limit'] as int?) ?? 10,
-      totalCount: (json['totalCount'] as int?) ?? 0,
-      totalPages: (json['totalPages'] as int?) ?? 0,
-      hasNextPage: (json['hasNextPage'] as bool?) ?? false,
-      hasPreviousPage: (json['hasPreviousPage'] as bool?) ?? false,
+      elements: elements,
+      nextCursor: cursor,
+      hasMore:
+          (json['hasMore'] as bool?) ??
+          (json['hasNextPage'] as bool?) ??
+          (cursor != null),
+      total:
+          (json['total'] as num?)?.toInt() ??
+          (json['totalCount'] as num?)?.toInt() ??
+          elements.length,
+      limit: (json['limit'] as num?)?.toInt() ?? 10,
+    );
+  }
+
+  factory ChangelogResponse.fromList(List<dynamic> list, {int? limit}) {
+    final elements = list
+        .whereType<Map<String, dynamic>>()
+        .map(ChangelogItem.fromJson)
+        .toList();
+    return ChangelogResponse(
+      elements: elements,
+      nextCursor: null,
+      hasMore: false,
+      total: elements.length,
+      limit: limit ?? elements.length,
     );
   }
 }
@@ -39,23 +78,33 @@ class ChangelogItem {
   final String id;
   final DateTime timestamp;
   final ChangelogMetadata metadata;
+  final Map<String, dynamic>? document;
 
   ChangelogItem({
     required this.id,
     required this.timestamp,
     required this.metadata,
+    this.document,
   });
 
   factory ChangelogItem.fromJson(Map<String, dynamic> json) {
     return ChangelogItem(
-      id: (json['_id'] as String?) ?? '',
-      timestamp: json['timestamp'] != null
-          ? DateTime.parse(json['timestamp'] as String)
+      id: (json['_id'] as String?) ?? (json['id'] as String?) ?? '',
+      timestamp: json['timestamp'] is String
+          ? (DateTime.tryParse(json['timestamp'] as String) ?? DateTime.now())
           : DateTime.now(),
-      metadata: json['metadata'] != null
+      metadata: json['metadata'] is Map<String, dynamic>
           ? ChangelogMetadata.fromJson(json['metadata'] as Map<String, dynamic>)
           : ChangelogMetadata(contextType: '', contextId: '', changes: []),
+      document: json['document'] as Map<String, dynamic>?,
     );
+  }
+
+  /// Display title resolved from either `metadata.context` or `document`.
+  String? get contextTitle {
+    final fromContext = metadata.contextTitle;
+    if (fromContext != null && fromContext.isNotEmpty) return fromContext;
+    return document?['title'] as String?;
   }
 
   /// Get formatted date (e.g., "Jan 2, 2026")
@@ -104,11 +153,13 @@ class ChangelogMetadata {
   final String contextType;
   final String contextId;
   final List<Change> changes;
+  final Map<String, dynamic>? context;
 
   ChangelogMetadata({
     required this.contextType,
     required this.contextId,
     required this.changes,
+    this.context,
   });
 
   factory ChangelogMetadata.fromJson(Map<String, dynamic> json) {
@@ -117,11 +168,15 @@ class ChangelogMetadata {
       contextId: (json['contextId'] as String?) ?? '',
       changes:
           (json['changes'] as List<dynamic>?)
-              ?.map((e) => Change.fromJson(e as Map<String, dynamic>))
+              ?.whereType<Map<String, dynamic>>()
+              .map(Change.fromJson)
               .toList() ??
           [],
+      context: json['context'] as Map<String, dynamic>?,
     );
   }
+
+  String? get contextTitle => context?['title'] as String?;
 }
 
 class Change {
@@ -261,8 +316,9 @@ class Change {
         value is int) {
       if (value < 1024) return '$value B';
       if (value < 1024 * 1024) return '${(value / 1024).toStringAsFixed(1)} KB';
-      if (value < 1024 * 1024 * 1024)
+      if (value < 1024 * 1024 * 1024) {
         return '${(value / (1024 * 1024)).toStringAsFixed(1)} MB';
+      }
       return '${(value / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
     }
 

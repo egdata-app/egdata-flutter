@@ -1,4 +1,4 @@
-/// Represents a region from the EGData API
+/// Represents a region from the egdata.app API
 class Region {
   final String code;
   final String currencyCode;

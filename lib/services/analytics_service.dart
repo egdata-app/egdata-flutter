@@ -102,17 +102,6 @@ class AnalyticsService {
     );
   }
 
-  /// Track manifest upload (Desktop)
-  Future<void> logManifestUpload({
-    required int count,
-    required bool success,
-  }) async {
-    await logEvent(
-      name: 'manifest_upload',
-      parameters: {'count': count, 'success': success},
-    );
-  }
-
   /// Track free game view
   Future<void> logFreeGameView({
     required String gameId,

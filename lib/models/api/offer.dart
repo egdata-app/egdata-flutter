@@ -1,4 +1,4 @@
-/// Represents an offer from the EGData API
+/// Represents an offer from the egdata.app API
 class Offer {
   final String id;
   final String namespace;
@@ -10,6 +10,9 @@ class Offer {
   final DateTime? creationDate;
   final DateTime? lastModifiedDate;
   final bool isCodeRedemptionOnly;
+  final bool prePurchase;
+  final bool isItem;
+  final int? position;
   final List<KeyImage> keyImages;
   final Seller? seller;
   final String? productSlug;
@@ -40,6 +43,9 @@ class Offer {
     this.creationDate,
     this.lastModifiedDate,
     required this.isCodeRedemptionOnly,
+    this.prePurchase = false,
+    this.isItem = false,
+    this.position,
     required this.keyImages,
     this.seller,
     this.productSlug,
@@ -62,28 +68,26 @@ class Offer {
 
   factory Offer.fromJson(Map<String, dynamic> json) {
     return Offer(
-      id: json['id'] as String,
-      namespace: json['namespace'] as String,
-      title: json['title'] as String,
+      id: (json['id'] as String?) ?? '',
+      namespace: (json['namespace'] as String?) ?? '',
+      title: (json['title'] as String?) ?? '',
       description: (json['description'] as String?) ?? '',
       longDescription: json['longDescription'] as String?,
       offerType: (json['offerType'] as String?) ?? 'UNKNOWN',
-      effectiveDate: json['effectiveDate'] != null
-          ? DateTime.parse(json['effectiveDate'] as String)
-          : null,
-      creationDate: json['creationDate'] != null
-          ? DateTime.parse(json['creationDate'] as String)
-          : null,
-      lastModifiedDate: json['lastModifiedDate'] != null
-          ? DateTime.parse(json['lastModifiedDate'] as String)
-          : null,
+      effectiveDate: _tryParseDate(json['effectiveDate']),
+      creationDate: _tryParseDate(json['creationDate']),
+      lastModifiedDate: _tryParseDate(json['lastModifiedDate']),
       isCodeRedemptionOnly: (json['isCodeRedemptionOnly'] as bool?) ?? false,
+      prePurchase: (json['prePurchase'] as bool?) ?? false,
+      isItem: (json['isItem'] as bool?) ?? false,
+      position: (json['position'] as num?)?.toInt(),
       keyImages:
           (json['keyImages'] as List<dynamic>?)
-              ?.map((e) => KeyImage.fromJson(e as Map<String, dynamic>))
+              ?.whereType<Map<String, dynamic>>()
+              .map(KeyImage.fromJson)
               .toList() ??
           [],
-      seller: json['seller'] != null
+      seller: json['seller'] is Map<String, dynamic>
           ? Seller.fromJson(json['seller'] as Map<String, dynamic>)
           : null,
       productSlug: json['productSlug'] as String?,
@@ -91,48 +95,76 @@ class Offer {
       url: json['url'] as String?,
       tags:
           (json['tags'] as List<dynamic>?)
-              ?.map((e) => Tag.fromJson(e as Map<String, dynamic>))
+              ?.whereType<Map<String, dynamic>>()
+              .map(Tag.fromJson)
               .toList() ??
           [],
       items:
           (json['items'] as List<dynamic>?)
-              ?.map((e) => OfferItem.fromJson(e as Map<String, dynamic>))
+              ?.whereType<Map<String, dynamic>>()
+              .map(OfferItem.fromJson)
               .toList() ??
           [],
       customAttributes: _parseCustomAttributes(json['customAttributes']),
-      categories: (json['categories'] as List<dynamic>?)?.cast<String>() ?? [],
+      categories:
+          (json['categories'] as List<dynamic>?)
+              ?.whereType<String>()
+              .toList() ??
+          [],
       developerDisplayName: json['developerDisplayName'] as String?,
       publisherDisplayName: json['publisherDisplayName'] as String?,
-      releaseDate: json['releaseDate'] != null
-          ? DateTime.parse(json['releaseDate'] as String)
-          : null,
-      pcReleaseDate: json['pcReleaseDate'] != null
-          ? DateTime.parse(json['pcReleaseDate'] as String)
-          : null,
-      viewableDate: json['viewableDate'] != null
-          ? DateTime.parse(json['viewableDate'] as String)
-          : null,
+      releaseDate: _tryParseDate(json['releaseDate']),
+      pcReleaseDate: _tryParseDate(json['pcReleaseDate']),
+      viewableDate: _tryParseDate(json['viewableDate']),
       countriesBlacklist: (json['countriesBlacklist'] as List<dynamic>?)
-          ?.cast<String>(),
+          ?.whereType<String>()
+          .toList(),
       countriesWhitelist: (json['countriesWhitelist'] as List<dynamic>?)
-          ?.cast<String>(),
+          ?.whereType<String>()
+          .toList(),
       refundType: json['refundType'] as String?,
-      price: json['price'] != null
+      price: json['price'] is Map<String, dynamic>
           ? OfferPrice.fromJson(json['price'] as Map<String, dynamic>)
           : null,
     );
+  }
+
+  static DateTime? _tryParseDate(dynamic value) {
+    if (value is String && value.isNotEmpty) {
+      return DateTime.tryParse(value);
+    }
+    return null;
   }
 
   static Map<String, CustomAttribute> _parseCustomAttributes(dynamic attrs) {
     if (attrs == null) return {};
 
     if (attrs is Map<String, dynamic>) {
-      return attrs.map(
-        (key, value) => MapEntry(
-          key,
-          CustomAttribute.fromJson(value as Map<String, dynamic>),
-        ),
-      );
+      final result = <String, CustomAttribute>{};
+      attrs.forEach((key, value) {
+        if (value is Map<String, dynamic>) {
+          result[key] = CustomAttribute.fromJson(value);
+        } else if (value != null) {
+          result[key] = CustomAttribute(
+            type: value is bool ? 'BOOLEAN' : 'STRING',
+            value: value.toString(),
+          );
+        }
+      });
+      return result;
+    }
+
+    if (attrs is List<dynamic>) {
+      final result = <String, CustomAttribute>{};
+      for (final entry in attrs) {
+        if (entry is Map<String, dynamic>) {
+          final key = entry['key'] as String?;
+          if (key != null && key.isNotEmpty) {
+            result[key] = CustomAttribute.fromJson(entry);
+          }
+        }
+      }
+      return result;
     }
 
     return {};
@@ -206,7 +238,7 @@ class CustomAttribute {
   factory CustomAttribute.fromJson(Map<String, dynamic> json) {
     return CustomAttribute(
       type: (json['type'] as String?) ?? '',
-      value: (json['value'] as String?) ?? '',
+      value: json['value']?.toString() ?? '',
     );
   }
 }
@@ -217,14 +249,17 @@ class OfferPrice {
   OfferPrice({this.totalPrice});
 
   factory OfferPrice.fromJson(Map<String, dynamic> json) {
-    // API returns 'totalPrice' for single offer endpoint
-    // and 'price' for search endpoint
-    final priceData = json['totalPrice'] ?? json['price'];
-    return OfferPrice(
-      totalPrice: priceData != null
-          ? TotalPrice.fromJson(priceData as Map<String, dynamic>)
-          : null,
-    );
+    // v1 serialized prices provide both top-level minor units and nested `price`;
+    // legacy payloads may use `totalPrice`.
+    final nested = json['totalPrice'] ?? json['price'];
+    if (nested is Map<String, dynamic>) {
+      return OfferPrice(totalPrice: TotalPrice.fromJson(nested));
+    }
+    if (json.containsKey('originalPrice') ||
+        json.containsKey('discountPrice')) {
+      return OfferPrice(totalPrice: TotalPrice.fromJson(json));
+    }
+    return OfferPrice();
   }
 }
 
@@ -232,18 +267,21 @@ class TotalPrice {
   final int originalPrice;
   final int discountPrice;
   final String currencyCode;
+  final int precision;
 
   TotalPrice({
     required this.originalPrice,
     required this.discountPrice,
     required this.currencyCode,
+    this.precision = 2,
   });
 
   factory TotalPrice.fromJson(Map<String, dynamic> json) {
     return TotalPrice(
-      originalPrice: (json['originalPrice'] as int?) ?? 0,
-      discountPrice: (json['discountPrice'] as int?) ?? 0,
+      originalPrice: (json['originalPrice'] as num?)?.toInt() ?? 0,
+      discountPrice: (json['discountPrice'] as num?)?.toInt() ?? 0,
       currencyCode: (json['currencyCode'] as String?) ?? 'USD',
+      precision: (json['precision'] as num?)?.toInt() ?? 2,
     );
   }
 

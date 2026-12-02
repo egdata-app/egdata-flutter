@@ -1,49 +1,80 @@
 import 'package:flutter/material.dart';
-import '../main.dart';
+
+import '../models/api/offer_polls.dart';
 import '../models/api/offer_ratings.dart';
 import '../models/api/offer_tops.dart';
+import '../theme/app_theme.dart';
+import 'offer_polls_card.dart';
 
+/// Displays OpenCritic ratings, Epic Store top rankings, and optional Epic
+/// Player Poll tags inside a cohesive egdata.app card.
 class OfferRatingsCard extends StatelessWidget {
   final OfferRatings? ratings;
   final OfferTops? tops;
+  final OfferPolls? polls;
 
-  const OfferRatingsCard({super.key, this.ratings, this.tops});
+  const OfferRatingsCard({super.key, this.ratings, this.tops, this.polls});
 
-  /// Check if there's any data to display
+  ParsedOfferPolls get _parsedPolls => ParsedOfferPolls.fromOfferPolls(polls);
+
+  /// Check if there's any data to display.
   bool get hasData =>
-      (ratings != null && ratings!.recommendPercentage != null) ||
-      (tops != null && tops!.hasRankings);
+      (ratings != null &&
+          (ratings!.recommendPercentage != null ||
+              ratings!.criticAverage != null)) ||
+      (tops != null && tops!.hasRankings) ||
+      _parsedPolls.hasData;
 
   @override
   Widget build(BuildContext context) {
-    // Don't show card if there's no data
-    if (!hasData) return const SizedBox.shrink();
+    final parsedPolls = _parsedPolls;
+    final hasRatings =
+        ratings != null &&
+        (ratings!.recommendPercentage != null ||
+            ratings!.criticAverage != null);
+    final hasTops = tops?.hasRankings == true;
+
+    if (!hasRatings && !hasTops && !parsedPolls.hasData) {
+      return const SizedBox.shrink();
+    }
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+        color: AppColors.cardTranslucent,
+        borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+        border: Border.all(color: AppColors.borderHairline, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Critic Ratings (if available)
-          if (ratings?.recommendPercentage != null) ...[
+          if (hasRatings) ...[
             _buildCriticRating(),
-            if (tops?.hasRankings == true) const SizedBox(height: 16),
+            if (parsedPolls.hasData || hasTops) ...[
+              const SizedBox(height: 16),
+              Divider(height: 1, color: AppColors.borderSubtle),
+              const SizedBox(height: 16),
+            ],
           ],
-
-          // Top Rankings (if available)
-          if (tops?.hasRankings == true) _buildTopRankings(),
+          if (parsedPolls.hasData) ...[
+            _buildPlayerPolls(parsedPolls),
+            if (hasTops) ...[
+              const SizedBox(height: 16),
+              Divider(height: 1, color: AppColors.borderSubtle),
+              const SizedBox(height: 16),
+            ],
+          ],
+          if (hasTops)
+            _buildTopRankings(
+              showSectionLabel: hasRatings || parsedPolls.hasData,
+            ),
         ],
       ),
     );
   }
 
   Widget _buildCriticRating() {
-    final percentage = ratings!.recommendPercentage!;
+    final percentage = ratings!.recommendPercentage;
     final criticAverage = ratings!.criticAverage;
     final criticRating = ratings!.criticRating;
     final reviewCount = ratings!.reviews?.length ?? 0;
@@ -51,41 +82,40 @@ class OfferRatingsCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Critic average score and rating text
         if (criticAverage != null) ...[
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
                 '$criticAverage',
-                style: const TextStyle(
-                  fontSize: 48,
-                  fontWeight: FontWeight.w800,
+                style: AppTypography.display(
+                  42,
+                  weight: FontWeight.w800,
                   color: AppColors.primary,
                   height: 1.0,
-                ),
+                ).copyWith(fontFeatures: AppTypography.tabular),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (criticRating != null)
+                    if (criticRating != null && criticRating.isNotEmpty)
                       Text(
                         criticRating,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
+                        style: AppTypography.display(
+                          15,
+                          weight: FontWeight.w700,
+                          color: AppColors.foreground,
                         ),
                       ),
-                    const Text(
-                      'Critic Score',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textMuted,
+                    Text(
+                      'OpenCritic Score',
+                      style: AppTypography.body(
+                        11.5,
+                        weight: FontWeight.w500,
+                        color: AppColors.mutedForeground,
                       ),
                     ),
                   ],
@@ -93,114 +123,174 @@ class OfferRatingsCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          if (percentage != null) const SizedBox(height: 12),
         ],
-
-        // Recommendation percentage
-        Row(
-          children: [
-            Text(
-              '$percentage%',
-              style: const TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textSecondary,
-                height: 1.0,
+        if (percentage != null) ...[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                '$percentage%',
+                style: AppTypography.price(
+                  20,
+                  weight: FontWeight.w700,
+                  color: AppColors.foreground,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Critics Recommend',
+                style: AppTypography.body(
+                  13,
+                  weight: FontWeight.w500,
+                  color: AppColors.mutedForeground,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppColors.radiusPill),
+            child: LinearProgressIndicator(
+              value: (percentage / 100).clamp(0.0, 1.0),
+              minHeight: 6,
+              backgroundColor: AppColors.muted,
+              valueColor: const AlwaysStoppedAnimation<Color>(
+                AppColors.primary,
               ),
             ),
-            const SizedBox(width: 8),
-            const Text(
-              'Critics Recommend',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textSecondary,
+          ),
+          if (reviewCount > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Based on $reviewCount critic ${reviewCount == 1 ? 'review' : 'reviews'}',
+              style: AppTypography.body(
+                11.5,
+                color: AppColors.mutedForeground,
+                tabularFigures: true,
               ),
             ),
           ],
-        ),
-        const SizedBox(height: 8),
-
-        // Progress bar
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: LinearProgressIndicator(
-            value: percentage / 100,
-            minHeight: 6,
-            backgroundColor: AppColors.surfaceLight,
-            valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
-          ),
-        ),
-        const SizedBox(height: 6),
-
-        // Review count and OpenCritic link
-        Text(
-          'Based on $reviewCount critic ${reviewCount == 1 ? 'review' : 'reviews'}',
-          style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-        ),
+        ],
       ],
     );
   }
 
-  Widget _buildTopRankings() {
+  Widget _buildPlayerPolls(ParsedOfferPolls parsed) {
+    final topTags = parsed.tags.take(4).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Epic Player Rating',
+              style: AppTypography.display(
+                13.5,
+                weight: FontWeight.w700,
+                color: AppColors.foreground,
+              ),
+            ),
+            const Spacer(),
+            if (parsed.averageRating != null && parsed.averageRating! > 0)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.star_rounded,
+                    size: 16,
+                    color: AppColors.amber,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    parsed.averageRating!.toStringAsFixed(1),
+                    style: AppTypography.price(
+                      15,
+                      weight: FontWeight.w700,
+                      color: AppColors.foreground,
+                    ),
+                  ),
+                  Text(
+                    ' / 5',
+                    style: AppTypography.body(
+                      11.5,
+                      color: AppColors.mutedForeground,
+                      tabularFigures: true,
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+        if (topTags.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: topTags.map((tag) => PollTagPill(tag: tag)).toList(),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTopRankings({required bool showSectionLabel}) {
     final sortedRankings = tops!.sortedRankings;
-    // Show top 3 rankings only to keep card compact
     final displayRankings = sortedRankings.take(3).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // "Top Rankings" label if we're also showing critic rating
-        if (ratings?.recommendPercentage != null) ...[
-          const Text(
+        if (showSectionLabel) ...[
+          Text(
             'Top Rankings',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary,
+            style: AppTypography.display(
+              13.5,
+              weight: FontWeight.w700,
+              color: AppColors.foreground,
             ),
           ),
           const SizedBox(height: 10),
         ],
-
-        // Rankings list
         ...displayRankings.map((entry) {
           final collectionName = tops!.getCollectionName(entry.key);
-          final position = entry.value; // Already 1-indexed (1 = first place)
+          final position = entry.value;
+          final rankColor = _getRankColor(position);
 
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Row(
               children: [
-                // Trophy icon with color based on position
                 Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
-                    color: _getRankColor(position).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(6),
+                    color: rankColor.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(AppColors.radiusSm),
                   ),
                   child: Icon(
                     Icons.emoji_events_rounded,
-                    size: 16,
-                    color: _getRankColor(position),
+                    size: 15,
+                    color: rankColor,
                   ),
                 ),
                 const SizedBox(width: 10),
-
-                // Ranking text
                 Expanded(
-                  child: RichText(
-                    text: TextSpan(
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textSecondary,
+                  child: Text.rich(
+                    TextSpan(
+                      style: AppTypography.body(
+                        13,
+                        color: AppColors.mutedForeground,
+                        tabularFigures: true,
                       ),
                       children: [
                         TextSpan(
                           text: '#$position ',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
+                          style: AppTypography.price(
+                            13.5,
+                            weight: FontWeight.w700,
+                            color: AppColors.foreground,
                           ),
                         ),
                         TextSpan(text: 'in $collectionName'),
@@ -212,17 +302,16 @@ class OfferRatingsCard extends StatelessWidget {
             ),
           );
         }),
-
-        // Show "and X more" if there are additional rankings
         if (sortedRankings.length > 3)
           Padding(
-            padding: const EdgeInsets.only(top: 4),
+            padding: const EdgeInsets.only(top: 2),
             child: Text(
               '+${sortedRankings.length - 3} more ranking${sortedRankings.length - 3 == 1 ? '' : 's'}',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
+              style: AppTypography.body(
+                12,
+                weight: FontWeight.w600,
                 color: AppColors.primary,
+                tabularFigures: true,
               ),
             ),
           ),
@@ -230,11 +319,10 @@ class OfferRatingsCard extends StatelessWidget {
     );
   }
 
-  /// Get trophy color based on ranking position (1-indexed: 1 = first place)
   Color _getRankColor(int position) {
-    if (position == 1) return const Color(0xFFFFD700); // Gold
-    if (position <= 3) return const Color(0xFFC0C0C0); // Silver
-    if (position <= 10) return const Color(0xFFCD7F32); // Bronze
-    return AppColors.primary; // Default cyan
+    if (position == 1) return AppColors.gold;
+    if (position <= 3) return AppColors.silver;
+    if (position <= 10) return AppColors.bronze;
+    return AppColors.primary;
   }
 }

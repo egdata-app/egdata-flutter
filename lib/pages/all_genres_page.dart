@@ -1,60 +1,38 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:fluquery/fluquery.dart';
-import '../main.dart';
-import '../models/settings.dart';
+
 import '../services/api_service.dart';
 import '../services/follow_service.dart';
 import '../services/push_service.dart';
+import '../theme/app_theme.dart';
 import '../widgets/genre_card.dart';
 import 'mobile_browse_page.dart';
 
-class AllGenresPage extends HookWidget {
+/// Displays all Epic Games Store genres available on egdata.app.
+class AllGenresPage extends StatelessWidget {
+  final List<GenreWithOffers> genres;
   final FollowService followService;
-  final AppSettings settings;
   final PushService? pushService;
+  final ApiService apiService;
 
   const AllGenresPage({
     super.key,
+    required this.genres,
     required this.followService,
-    required this.settings,
     this.pushService,
+    required this.apiService,
   });
-
-  Future<List<GenreWithOffers>> _fetchAllGenres() async {
-    final apiService = ApiService();
-    return apiService.getGenres();
-  }
 
   void _openBrowseWithGenre(BuildContext context, GenreInfo genre) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => Scaffold(
-          backgroundColor: AppColors.background,
-          appBar: AppBar(
-            backgroundColor: AppColors.background,
-            elevation: 0,
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back_rounded),
-              color: AppColors.textPrimary,
-              onPressed: () => Navigator.pop(context),
-            ),
-            title: Text(
-              genre.name,
-              style: const TextStyle(
-                color: AppColors.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          body: MobileBrowsePage(
-            followService: followService,
-            settings: settings,
-            pushService: pushService,
-            initialGenreId: genre.id,
-            initialGenreName: genre.name,
-          ),
+        builder: (context) => MobileBrowsePage(
+          followService: followService,
+          pushService: pushService,
+          apiService: apiService,
+          initialGenreId: genre.id,
+          initialGenreName: genre.name,
+          showBackButton: true,
         ),
       ),
     );
@@ -62,79 +40,74 @@ class AllGenresPage extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
-    final genresQuery = useQuery<List<GenreWithOffers>, Object>(
-      queryKey: ['all-genres'],
-      queryFn: (_) => _fetchAllGenres(),
-      staleTime: StaleTime(const Duration(minutes: 10)),
-    );
-
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: AppColors.background,
-        elevation: 0,
+        title: const Text('Genres'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
-          color: AppColors.textPrimary,
+          tooltip: 'Back',
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text(
-          'All Genres',
-          style: TextStyle(
-            color: AppColors.textPrimary,
-            fontWeight: FontWeight.w700,
-          ),
+      ),
+      body: EgdataAmbientCanvas(
+        child: SafeArea(
+          top: false,
+          child: genres.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.category_outlined,
+                          size: 48,
+                          color: AppColors.mutedForeground.withValues(
+                            alpha: 0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'No genres available',
+                          style: AppTypography.display(
+                            16,
+                            weight: FontWeight.w600,
+                            color: AppColors.foreground,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Check back shortly or browse the full catalog.',
+                          textAlign: TextAlign.center,
+                          style: AppTypography.body(
+                            13,
+                            color: AppColors.mutedForeground,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : GridView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    childAspectRatio: 0.96,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                  ),
+                  itemCount: genres.length,
+                  itemBuilder: (context, index) {
+                    final genre = genres[index];
+                    return GenreCard(
+                      genreWithOffers: genre,
+                      onTap: () => _openBrowseWithGenre(context, genre.genre),
+                    );
+                  },
+                ),
         ),
       ),
-      body: genresQuery.isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppColors.primary),
-            )
-          : genresQuery.isError
-          ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.error_outline_rounded,
-                    color: AppColors.error,
-                    size: 48,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Failed to load genres',
-                    style: TextStyle(color: AppColors.textMuted, fontSize: 16),
-                  ),
-                  const SizedBox(height: 16),
-                  TextButton(
-                    onPressed: () => genresQuery.refetch(),
-                    child: const Text('Retry'),
-                  ),
-                ],
-              ),
-            )
-          : RefreshIndicator(
-              onRefresh: () => genresQuery.refetch(),
-              color: AppColors.primary,
-              backgroundColor: AppColors.surface,
-              child: GridView.builder(
-                padding: const EdgeInsets.all(20),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  childAspectRatio: 1.0,
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
-                ),
-                itemCount: genresQuery.data?.length ?? 0,
-                itemBuilder: (context, index) {
-                  final genre = genresQuery.data![index];
-                  return GenreCard(
-                    genreWithOffers: genre,
-                    onTap: () => _openBrowseWithGenre(context, genre.genre),
-                  );
-                },
-              ),
-            ),
     );
   }
 }

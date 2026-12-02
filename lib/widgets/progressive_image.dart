@@ -1,7 +1,9 @@
 import 'dart:ui';
-import 'package:flutter/material.dart';
+
 import 'package:cached_network_image/cached_network_image.dart';
-import '../main.dart';
+import 'package:flutter/material.dart';
+
+import '../theme/app_theme.dart';
 import '../utils/image_utils.dart';
 
 /// A progressive image loader that first shows a tiny blurred placeholder,
@@ -13,10 +15,10 @@ class ProgressiveImage extends StatelessWidget {
   final BoxFit fit;
   final BorderRadius? borderRadius;
 
-  /// Width for the placeholder image (tiny, will be blurred)
+  /// Width for the placeholder image (tiny, will be blurred).
   final int placeholderWidth;
 
-  /// Width for the final image (0 = original size)
+  /// Width for the final image (0 = original size).
   final int finalWidth;
 
   const ProgressiveImage({
@@ -42,8 +44,8 @@ class ProgressiveImage extends StatelessWidget {
       child: CachedNetworkImage(
         imageUrl: finalUrl,
         fit: fit,
-        fadeInDuration: const Duration(milliseconds: 300),
-        fadeOutDuration: const Duration(milliseconds: 300),
+        fadeInDuration: const Duration(milliseconds: 250),
+        fadeOutDuration: const Duration(milliseconds: 200),
         placeholder: (context, url) =>
             _BlurredPlaceholder(imageUrl: placeholderUrl, fit: fit),
         errorWidget: (context, url, error) => _buildErrorPlaceholder(),
@@ -59,11 +61,11 @@ class ProgressiveImage extends StatelessWidget {
 
   Widget _buildErrorPlaceholder() {
     return Container(
-      color: AppColors.surfaceLight,
+      color: AppColors.muted,
       child: const Center(
         child: Icon(
           Icons.videogame_asset_rounded,
-          color: AppColors.textMuted,
+          color: AppColors.mutedForeground,
           size: 32,
         ),
       ),
@@ -71,7 +73,7 @@ class ProgressiveImage extends StatelessWidget {
   }
 }
 
-/// Blurred placeholder that loads a tiny version of the image
+/// Blurred placeholder that loads a tiny version of the image.
 class _BlurredPlaceholder extends StatelessWidget {
   final String imageUrl;
   final BoxFit fit;
@@ -83,9 +85,7 @@ class _BlurredPlaceholder extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Background color
-        Container(color: AppColors.surfaceLight),
-        // Tiny blurred image
+        Container(color: AppColors.muted),
         CachedNetworkImage(
           imageUrl: imageUrl,
           fit: fit,

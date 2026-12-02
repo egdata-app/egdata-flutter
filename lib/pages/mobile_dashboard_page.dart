@@ -1,87 +1,57 @@
 import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:fluquery/fluquery.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../main.dart';
-import '../database/database_service.dart';
-import '../models/settings.dart';
-import '../services/api_service.dart';
-import '../services/chat_session_service.dart';
-import '../services/follow_service.dart';
-import '../services/playtime_service.dart';
-import '../services/push_service.dart';
-import '../services/sync_service.dart';
-import '../widgets/progressive_image.dart';
-import '../widgets/genre_card.dart';
-import '../widgets/wear_install_prompt.dart';
-import '../widgets/free_games_notification_prompt_dialog.dart';
-import 'mobile_offer_detail_page.dart';
-import 'mobile_browse_page.dart';
-import 'all_genres_page.dart';
+import 'package:intl/intl.dart';
 
+import '../services/api_service.dart';
+import '../services/app_settings_scope.dart';
+import '../services/follow_service.dart';
+import '../services/push_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/free_games_notification_prompt_dialog.dart';
+import '../widgets/genre_card.dart';
+import '../widgets/offer_list_tile.dart';
+import '../widgets/offer_poster_card.dart';
+import '../widgets/price_badge.dart';
+import '../widgets/progressive_image.dart';
+import '../widgets/section_header.dart';
+import '../widgets/skeleton_loading.dart';
+import '../widgets/wear_install_prompt.dart';
+import 'all_genres_page.dart';
+import 'mobile_browse_page.dart';
+import 'mobile_offer_detail_page.dart';
+
+/// Home discovery dashboard for egdata.app mobile, modeled after the web
+/// homepage with independent per-section loading states and skeletons.
 class MobileDashboardPage extends HookWidget {
   final FollowService followService;
-  final SyncService syncService;
-  final DatabaseService db;
-  final AppSettings settings;
   final PushService? pushService;
-  final ChatSessionService? chatService;
-  final PlaytimeService? playtimeService;
-  final ValueChanged<AppSettings> onSettingsChanged;
+  final ApiService apiService;
+  final VoidCallback? onOpenBrowse;
+  final void Function({String? query, SearchRequest? initialFilter})?
+  onOpenBrowseWithFilter;
+  final VoidCallback? onOpenFreebies;
+  final VoidCallback? onOpenFollowing;
 
   const MobileDashboardPage({
     super.key,
     required this.followService,
-    required this.syncService,
-    required this.db,
-    required this.settings,
     this.pushService,
-    this.chatService,
-    this.playtimeService,
-    required this.onSettingsChanged,
+    required this.apiService,
+    this.onOpenBrowse,
+    this.onOpenBrowseWithFilter,
+    this.onOpenFreebies,
+    this.onOpenFollowing,
   });
 
-  Future<List<FreeGame>> _fetchActiveFreeGames() async {
-    final apiService = ApiService();
-    final allGames = await apiService.getFreeGames();
+  static final NumberFormat _intFormat = NumberFormat('#,##0');
 
-    // Filter for active free games (currently within giveaway period)
-    final now = DateTime.now();
-    return allGames.where((g) {
-      if (g.giveaway == null) return false;
-      return now.isAfter(g.giveaway!.startDate) &&
-          now.isBefore(g.giveaway!.endDate);
-    }).toList();
-  }
-
-  Future<HomepageStats> _fetchHomepageStats(String country) async {
-    final apiService = ApiService();
-    return apiService.getHomepageStats(country: country);
-  }
-
-  Future<FreeGamesStats> _fetchFreeGamesStats(String country) async {
-    final apiService = ApiService();
-    return apiService.getFreeGamesStats(country: country);
-  }
-
-  Future<List<FollowedGameEntry>> _fetchGamesOnSale() async {
-    await followService.loadFollowedGames();
-    final entries = await db.getAllFollowedGames();
-    return entries.where((g) => g.isOnSale).toList();
-  }
-
-  Future<List<GenreWithOffers>> _fetchGenres() async {
-    final apiService = ApiService();
-    final genres = await apiService.getGenres();
-    // Return top 4 genres
-    return genres.take(4).toList();
-  }
-
-  void _openGame(
-    BuildContext context,
-    String offerId, {
+  void _openOfferDetail(
+    BuildContext context, {
+    required String offerId,
+    required String country,
     String? title,
     String? imageUrl,
   }) {
@@ -90,60 +60,65 @@ class MobileDashboardPage extends HookWidget {
       MaterialPageRoute(
         builder: (context) => MobileOfferDetailPage(
           offerId: offerId,
-          followService: followService,
-          pushService: pushService,
-          chatService: chatService,
-          playtimeService: playtimeService,
-          settings: settings,
           initialTitle: title,
           initialImageUrl: imageUrl,
+          country: country,
+          followService: followService,
+          pushService: pushService,
+          apiService: apiService,
         ),
       ),
     );
   }
 
-  void _openBrowseWithGenre(BuildContext context, GenreInfo genre) {
+  void _triggerBrowse(BuildContext context, {SearchRequest? filter}) {
+    if (filter != null && onOpenBrowseWithFilter != null) {
+      onOpenBrowseWithFilter!(initialFilter: filter);
+      return;
+    }
+    if (filter == null && onOpenBrowse != null) {
+      onOpenBrowse!();
+      return;
+    }
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => Scaffold(
-          backgroundColor: AppColors.background,
-          appBar: AppBar(
-            backgroundColor: AppColors.background,
-            elevation: 0,
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back_rounded),
-              color: AppColors.textPrimary,
-              onPressed: () => Navigator.pop(context),
-            ),
-            title: Text(
-              genre.name,
-              style: const TextStyle(
-                color: AppColors.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          body: MobileBrowsePage(
-            followService: followService,
-            settings: settings,
-            pushService: pushService,
-            initialGenreId: genre.id,
-            initialGenreName: genre.name,
-          ),
+        builder: (context) => MobileBrowsePage(
+          followService: followService,
+          pushService: pushService,
+          apiService: apiService,
+          initialFilter: filter,
+          showBackButton: true,
         ),
       ),
     );
   }
 
-  void _openAllGenres(BuildContext context) {
+  void _openGenre(BuildContext context, GenreInfo genre) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => MobileBrowsePage(
+          followService: followService,
+          pushService: pushService,
+          apiService: apiService,
+          initialGenreId: genre.id,
+          initialGenreName: genre.name,
+          showBackButton: true,
+        ),
+      ),
+    );
+  }
+
+  void _openAllGenres(BuildContext context, List<GenreWithOffers> genres) {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => AllGenresPage(
+          genres: genres,
           followService: followService,
-          settings: settings,
           pushService: pushService,
+          apiService: apiService,
         ),
       ),
     );
@@ -151,103 +126,107 @@ class MobileDashboardPage extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
+    final settingsController = AppSettingsScope.of(context);
+    final settings = settingsController.settings;
+    final country = settings.country;
     final queryClient = useQueryClient();
 
-    // Query for free games
-    final freeGamesQuery = useQuery<List<FreeGame>, Object>(
-      queryKey: ['free-games'],
-      queryFn: (_) => _fetchActiveFreeGames(),
-      staleTime: StaleTime(const Duration(minutes: 5)),
-    );
-
-    // Query for homepage stats
+    // Independent per-section queries (never block the whole screen)
     final homepageStatsQuery = useQuery<HomepageStats, Object>(
-      queryKey: ['homepage-stats', settings.country],
-      queryFn: (_) => _fetchHomepageStats(settings.country),
+      queryKey: ['homepage-stats', country],
+      queryFn: (_) => apiService.getHomepageStats(country: country),
       staleTime: StaleTime(const Duration(minutes: 5)),
     );
 
-    // Query for free games stats
-    final freeGamesStatsQuery = useQuery<FreeGamesStats, Object>(
-      queryKey: ['free-games-stats', settings.country],
-      queryFn: (_) => _fetchFreeGamesStats(settings.country),
+    final freeGamesQuery = useQuery<List<FreeGame>, Object>(
+      queryKey: ['dashboard-free-games', country],
+      queryFn: (_) async {
+        final games = await apiService.getFreeGames(country: country);
+        final now = DateTime.now();
+        return games.where((g) {
+          final giveaway = g.giveaway;
+          if (giveaway == null) return false;
+          return now.isAfter(giveaway.startDate) &&
+              now.isBefore(giveaway.endDate);
+        }).toList();
+      },
       staleTime: StaleTime(const Duration(minutes: 5)),
     );
 
-    // Query for games on sale
-    final gamesOnSaleQuery = useQuery<List<FollowedGameEntry>, Object>(
-      queryKey: ['games-on-sale'],
-      queryFn: (_) => _fetchGamesOnSale(),
-      staleTime: StaleTime(const Duration(minutes: 1)),
+    final featuredDiscountsQuery = useQuery<List<Offer>, Object>(
+      queryKey: ['dashboard-featured-discounts', country],
+      queryFn: (_) =>
+          apiService.getFeaturedDiscounts(country: country, limit: 10),
+      staleTime: StaleTime(const Duration(minutes: 5)),
     );
 
-    // Query for genres
+    final topSellersQuery = useQuery<List<Offer>, Object>(
+      queryKey: ['dashboard-top-sellers', country],
+      queryFn: (_) => apiService.getTopSellers(country: country, limit: 6),
+      staleTime: StaleTime(const Duration(minutes: 5)),
+    );
+
+    final upcomingQuery = useQuery<List<Offer>, Object>(
+      queryKey: ['dashboard-upcoming', country],
+      queryFn: (_) => apiService.getUpcomingOffers(country: country, limit: 6),
+      staleTime: StaleTime(const Duration(minutes: 5)),
+    );
+
     final genresQuery = useQuery<List<GenreWithOffers>, Object>(
-      queryKey: ['genres'],
-      queryFn: (_) => _fetchGenres(),
+      queryKey: ['dashboard-genres'],
+      queryFn: (_) => apiService.getGenres(),
       staleTime: StaleTime(const Duration(minutes: 10)),
     );
 
-    // Listen to followed games stream and invalidate query
-    useEffect(() {
-      final sub = followService.followedGamesStream.listen((_) {
-        queryClient.invalidateQueries(queryKey: ['games-on-sale']);
-      });
-      return sub.cancel;
-    }, []);
-
-    // Show free games notification prompt for new users
+    // First-launch Free Games notification prompt (staggered safely after Wear prompt)
+    final promptedRef = useRef(false);
     useEffect(
       () {
-        Future<void> showPromptIfNeeded() async {
-          // Only show if:
-          // 1. User hasn't seen the prompt yet
-          // 2. Push service is available
-          // 3. User is not already subscribed
-          if (!settings.hasSeenFreeGamesNotificationPrompt &&
-              pushService != null &&
-              pushService!.isAvailable &&
-              !settings.pushNotificationsEnabled) {
-            // Wait a bit for the page to load before showing dialog
-            await Future.delayed(const Duration(milliseconds: 500));
-
-            if (context.mounted) {
-              final shouldEnable = await showDialog<bool>(
-                context: context,
-                barrierDismissible: false,
-                builder: (context) => const FreeGamesNotificationPromptDialog(),
-              );
-
-              // Mark as seen regardless of user choice
-              final updatedSettings = settings.copyWith(
-                hasSeenFreeGamesNotificationPrompt: true,
-              );
-
-              if (shouldEnable == true && pushService != null) {
-                // User accepted - subscribe to push notifications with free-games topic
-                final result = await pushService!.subscribe(
-                  topics: [PushTopics.freeGames],
-                );
-
-                if (result.success) {
-                  // Update settings to mark as subscribed
-                  onSettingsChanged(
-                    updatedSettings.copyWith(pushNotificationsEnabled: true),
-                  );
-                } else {
-                  // Failed to subscribe, just mark as seen
-                  onSettingsChanged(updatedSettings);
-                }
-              } else {
-                // User declined, just mark as seen
-                onSettingsChanged(updatedSettings);
-              }
-            }
-          }
+        if (promptedRef.value ||
+            settings.hasSeenFreeGamesNotificationPrompt ||
+            settings.pushNotificationsEnabled ||
+            pushService == null ||
+            !pushService!.isAvailable) {
+          return null;
         }
 
-        showPromptIfNeeded();
-        return null;
+        var cancelled = false;
+        Future<void>.delayed(const Duration(milliseconds: 1800), () async {
+          if (cancelled || promptedRef.value || !context.mounted) return;
+          // Avoid colliding with another modal route (e.g. WearInstallPrompt sheet)
+          if (ModalRoute.of(context)?.isCurrent != true) return;
+          promptedRef.value = true;
+
+          final shouldEnable = await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (dialogContext) =>
+                const FreeGamesNotificationPromptDialog(),
+          );
+
+          if (shouldEnable == true && pushService != null) {
+            final result = await pushService!.subscribe(
+              topics: [PushTopics.freeGames],
+            );
+            await settingsController.update(
+              (s) => s.copyWith(
+                hasSeenFreeGamesNotificationPrompt: true,
+                pushNotificationsEnabled: result.success
+                    ? true
+                    : s.pushNotificationsEnabled,
+                notifyFreeGames: result.success ? true : s.notifyFreeGames,
+              ),
+            );
+          } else {
+            await settingsController.update(
+              (s) => s.copyWith(hasSeenFreeGamesNotificationPrompt: true),
+            );
+          }
+        });
+
+        return () {
+          cancelled = true;
+        };
       },
       [
         settings.hasSeenFreeGamesNotificationPrompt,
@@ -255,33 +234,26 @@ class MobileDashboardPage extends HookWidget {
       ],
     );
 
-    // Handle loading state
-    final isLoading =
-        freeGamesQuery.isLoading ||
-        homepageStatsQuery.isLoading ||
-        freeGamesStatsQuery.isLoading ||
-        gamesOnSaleQuery.isLoading;
-
-    if (isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: AppColors.primary),
-      );
-    }
-
-    // Extract data
-    final activeFreeGames = freeGamesQuery.data ?? [];
-    final homepageStats = homepageStatsQuery.data;
-    final freeGamesStats = freeGamesStatsQuery.data;
-    final gamesOnSale = gamesOnSaleQuery.data ?? [];
-    final genres = genresQuery.data ?? [];
-
-    // Refresh handler
     Future<void> handleRefresh() async {
+      queryClient.invalidateQueries(queryKey: ['homepage-stats', country]);
+      queryClient.invalidateQueries(
+        queryKey: ['dashboard-free-games', country],
+      );
+      queryClient.invalidateQueries(
+        queryKey: ['dashboard-featured-discounts', country],
+      );
+      queryClient.invalidateQueries(
+        queryKey: ['dashboard-top-sellers', country],
+      );
+      queryClient.invalidateQueries(queryKey: ['dashboard-upcoming', country]);
+      queryClient.invalidateQueries(queryKey: ['dashboard-genres']);
+
       await Future.wait([
-        freeGamesQuery.refetch(),
         homepageStatsQuery.refetch(),
-        freeGamesStatsQuery.refetch(),
-        gamesOnSaleQuery.refetch(),
+        freeGamesQuery.refetch(),
+        featuredDiscountsQuery.refetch(),
+        topSellersQuery.refetch(),
+        upcomingQuery.refetch(),
         genresQuery.refetch(),
       ]);
     }
@@ -289,806 +261,707 @@ class MobileDashboardPage extends HookWidget {
     return RefreshIndicator(
       onRefresh: handleRefresh,
       color: AppColors.primary,
-      backgroundColor: AppColors.surface,
-      child: SingleChildScrollView(
+      backgroundColor: AppColors.popover,
+      child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Welcome header
-            Row(
+        padding: const EdgeInsets.only(top: 14, bottom: 96),
+        children: [
+          // Invisible Wear OS prompt trigger (zero dead spacing!)
+          if (Platform.isAndroid) const WearInstallPrompt(),
+
+          // Search bar trigger
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _SearchTriggerBar(onTap: () => _triggerBrowse(context)),
+          ),
+
+          // Quick-filter chips
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(
-                    Icons.home_rounded,
-                    color: AppColors.primary,
-                    size: 28,
+                _QuickFilterChip(
+                  icon: Icons.new_releases_outlined,
+                  label: 'Just Released',
+                  onTap: () => _triggerBrowse(
+                    context,
+                    filter: const SearchRequest(
+                      sortBy: SearchSortBy.releaseDate,
+                      sortDir: SearchSortDir.desc,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 16),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Welcome',
-                        style: TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        'Your Epic Games companion',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ],
+                const SizedBox(width: 8),
+                _QuickFilterChip(
+                  icon: Icons.local_offer_outlined,
+                  label: 'Price Drops',
+                  onTap: () => _triggerBrowse(
+                    context,
+                    filter: const SearchRequest(
+                      onSale: true,
+                      sortBy: SearchSortBy.discountPercent,
+                      sortDir: SearchSortDir.desc,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _QuickFilterChip(
+                  icon: Icons.emoji_events_outlined,
+                  label: 'Has Achievements',
+                  onTap: () => _triggerBrowse(
+                    context,
+                    filter: const SearchRequest(tags: ['19847']),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _QuickFilterChip(
+                  icon: Icons.event_outlined,
+                  label: 'Upcoming',
+                  onTap: () => _triggerBrowse(
+                    context,
+                    filter: const SearchRequest(
+                      sortBy: SearchSortBy.upcoming,
+                      sortDir: SearchSortDir.asc,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _QuickFilterChip(
+                  icon: Icons.trending_up_rounded,
+                  label: 'Top Sellers',
+                  onTap: () => _triggerBrowse(
+                    context,
+                    filter: const SearchRequest(
+                      offerType: SearchOfferType.baseGame,
+                      sortBy: SearchSortBy.lastModifiedDate,
+                      sortDir: SearchSortDir.desc,
+                    ),
                   ),
                 ),
               ],
             ),
+          ),
 
-            const SizedBox(height: 20),
+          // Stats Telemetry Strip
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _buildStatsStrip(homepageStatsQuery),
+          ),
 
-            // Wear OS install prompt (Android only)
-            if (Platform.isAndroid) const WearInstallPrompt(),
-
-            const SizedBox(height: 20),
-
-            // Creator code banner
-            _CreatorCodeBanner(),
-
-            const SizedBox(height: 20),
-
-            // Stats row - Homepage stats
-            Row(
-              children: [
-                Expanded(
-                  child: _buildStatCard(
-                    icon: Icons.storefront_rounded,
-                    label: 'Offers',
-                    value: _formatNumber(homepageStats?.offers ?? 0),
-                    color: AppColors.primary,
-                  ),
+          // Followed games on sale banner (if any)
+          ListenableBuilder(
+            listenable: followService,
+            builder: (context, _) {
+              final onSaleFollowed = followService.followedEntries
+                  .where((e) => e.isOnSale)
+                  .length;
+              if (onSaleFollowed == 0) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                child: _WatchlistSaleAlertBanner(
+                  count: onSaleFollowed,
+                  onTap: onOpenFollowing,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildStatCard(
-                    icon: Icons.card_giftcard_rounded,
-                    label: 'Giveaways',
-                    value: _formatNumber(homepageStats?.giveaways ?? 0),
-                    color: AppColors.success,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildStatCard(
-                    icon: Icons.percent_rounded,
-                    label: 'On Sale',
-                    value: _formatNumber(homepageStats?.activeDiscounts ?? 0),
-                    color: AppColors.warning,
-                  ),
-                ),
-              ],
+              );
+            },
+          ),
+
+          // Free Games Now
+          const SizedBox(height: 22),
+          SectionHeader(
+            title: 'Free Games Now',
+            subtitle: 'Claim before the weekly rotation ends',
+            actionLabel: 'See all',
+            onAction: onOpenFreebies,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+          ),
+          const SizedBox(height: 12),
+          _buildFreeGamesSection(context, freeGamesQuery, country),
+
+          // Featured Discounts
+          const SizedBox(height: 24),
+          SectionHeader(
+            title: 'Featured Discounts',
+            subtitle: 'Highlighted deals across the store',
+            actionLabel: 'See all',
+            onAction: () => _triggerBrowse(
+              context,
+              filter: const SearchRequest(
+                onSale: true,
+                sortBy: SearchSortBy.discountPercent,
+                sortDir: SearchSortDir.desc,
+              ),
             ),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+          ),
+          const SizedBox(height: 12),
+          _buildFeaturedDiscountsSection(
+            context,
+            featuredDiscountsQuery,
+            country,
+          ),
 
-            const SizedBox(height: 12),
+          // Top Sellers
+          const SizedBox(height: 24),
+          SectionHeader(
+            title: 'Top Sellers',
+            subtitle: 'Most popular titles on Epic Games Store',
+            actionLabel: 'Browse',
+            onAction: () => _triggerBrowse(context),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+          ),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _buildTopSellersSection(context, topSellersQuery, country),
+          ),
 
-            // Free games stats row
-            if (freeGamesStats != null)
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: AppColors.success.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(
-                            Icons.redeem_rounded,
-                            color: AppColors.success,
-                            size: 18,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Text(
-                            'Free Games Program',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildMiniStat(
-                            'Total Giveaways',
-                            _formatNumber(freeGamesStats.totalGiveaways),
-                          ),
-                        ),
-                        Container(
-                          width: 1,
-                          height: 32,
-                          color: AppColors.border,
-                        ),
-                        Expanded(
-                          child: _buildMiniStat(
-                            'Total Offers',
-                            _formatNumber(freeGamesStats.totalOffers),
-                          ),
-                        ),
-                        Container(
-                          width: 1,
-                          height: 32,
-                          color: AppColors.border,
-                        ),
-                        Expanded(
-                          child: _buildMiniStat(
-                            'Publishers',
-                            _formatNumber(freeGamesStats.sellers),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.success.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.savings_rounded,
-                            color: AppColors.success,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Total value: ${freeGamesStats.totalValue.formattedOriginalPrice}',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.success,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+          // Upcoming Releases
+          const SizedBox(height: 24),
+          SectionHeader(
+            title: 'Upcoming Releases',
+            subtitle: 'Releasing soon on the storefront',
+            actionLabel: 'See all',
+            onAction: () => _triggerBrowse(
+              context,
+              filter: const SearchRequest(
+                sortBy: SearchSortBy.upcoming,
+                sortDir: SearchSortDir.asc,
               ),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+          ),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _buildUpcomingSection(context, upcomingQuery, country),
+          ),
 
-            const SizedBox(height: 28),
-
-            // Free games section
-            if (activeFreeGames.isNotEmpty) ...[
-              _buildSectionHeader(
-                'Free Now',
-                Icons.card_giftcard_rounded,
-                AppColors.success,
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 160,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: activeFreeGames.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 12),
-                  itemBuilder: (context, index) {
-                    final game = activeFreeGames[index];
-                    return _buildFreeGameCard(context, game);
-                  },
-                ),
-              ),
-              const SizedBox(height: 28),
-            ],
-
-            // Genres section
-            if (genres.isNotEmpty) ...[
-              GestureDetector(
-                onTap: () => _openAllGenres(context),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _buildSectionHeader(
-                        'Browse by Genre',
-                        Icons.category_rounded,
-                        AppColors.primary,
-                      ),
-                    ),
-                    Text(
-                      'See all',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.arrow_forward_ios_rounded,
-                      size: 14,
-                      color: AppColors.primary,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 160,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: genres.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 14),
-                  itemBuilder: (context, index) {
-                    final genre = genres[index];
-                    return SizedBox(
-                      width: 160,
-                      child: GenreCard(
-                        genreWithOffers: genre,
-                        onTap: () => _openBrowseWithGenre(context, genre.genre),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 28),
-            ],
-
-            // Games on sale section
-            if (gamesOnSale.isNotEmpty) ...[
-              _buildSectionHeader(
-                'Followed Games On Sale',
-                Icons.local_offer_rounded,
-                AppColors.warning,
-              ),
-              const SizedBox(height: 12),
-              ...gamesOnSale
-                  .take(5)
-                  .map(
-                    (game) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _buildSaleCard(context, game),
-                    ),
-                  ),
-              const SizedBox(height: 16),
-            ],
-
-            // Empty state
-            if (activeFreeGames.isEmpty && gamesOnSale.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(32),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Column(
-                  children: [
-                    Icon(
-                      Icons.explore_rounded,
-                      size: 48,
-                      color: AppColors.textMuted.withValues(alpha: 0.5),
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Nothing here yet',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Check out free games or follow games to track sales',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-            // Persistent creator code mini banner (shown when main banner is dismissed)
-            const _CreatorCodeMiniBanner(),
-          ],
-        ),
+          // Browse by Genre
+          const SizedBox(height: 24),
+          SectionHeader(
+            title: 'Browse by Genre',
+            actionLabel: 'See all',
+            onAction: genresQuery.data != null && genresQuery.data!.isNotEmpty
+                ? () => _openAllGenres(context, genresQuery.data!)
+                : null,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+          ),
+          const SizedBox(height: 12),
+          _buildGenresSection(context, genresQuery),
+        ],
       ),
     );
   }
 
-  String _formatNumber(int number) {
-    if (number >= 1000000) {
-      return '${(number / 1000000).toStringAsFixed(1)}M';
-    } else if (number >= 1000) {
-      return '${(number / 1000).toStringAsFixed(1)}K';
+  Widget _buildStatsStrip(UseQueryResult<HomepageStats, Object> query) {
+    if ((query.isPending || query.isLoading) && query.data == null) {
+      return Shimmer(
+        child: Container(
+          height: 112,
+          decoration: BoxDecoration(
+            color: AppColors.cardTranslucent,
+            borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+            border: Border.all(color: AppColors.borderHairline),
+          ),
+        ),
+      );
     }
-    return number.toString();
-  }
 
-  Widget _buildStatCard({
-    required IconData icon,
-    required String label,
-    required String value,
-    required Color color,
-  }) {
+    if (query.isError && query.data == null) {
+      return _SectionRetryBanner(
+        message: 'Could not load catalog telemetry.',
+        onRetry: query.refetch,
+      );
+    }
+
+    final stats = query.data;
+    if (stats == null) return const SizedBox.shrink();
+
     return Container(
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
+        color: AppColors.cardTranslucent,
+        borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+        border: Border.all(color: AppColors.borderHairline),
       ),
       child: Column(
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: color, size: 20),
+          Row(
+            children: [
+              Expanded(
+                child: _TelemetryCell(
+                  label: 'Offers tracked',
+                  value: _intFormat.format(stats.offers),
+                ),
+              ),
+              Container(width: 1, height: 54, color: AppColors.borderSubtle),
+              Expanded(
+                child: _TelemetryCell(
+                  label: 'Price drops (72h)',
+                  value: _intFormat.format(stats.trackedPriceChanges),
+                  valueColor: AppColors.primaryLight,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
+          Divider(height: 1, color: AppColors.borderSubtle),
+          Row(
+            children: [
+              Expanded(
+                child: _TelemetryCell(
+                  label: 'Active discounts',
+                  value: _intFormat.format(stats.activeDiscounts),
+                ),
+              ),
+              Container(width: 1, height: 54, color: AppColors.borderSubtle),
+              Expanded(
+                child: _TelemetryCell(
+                  label: 'Giveaways',
+                  value: _intFormat.format(stats.giveaways),
+                  valueColor: AppColors.emeraldLight,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFreeGamesSection(
+    BuildContext context,
+    UseQueryResult<List<FreeGame>, Object> query,
+    String country,
+  ) {
+    if ((query.isPending || query.isLoading) && query.data == null) {
+      return SizedBox(
+        height: 214,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          itemCount: 3,
+          separatorBuilder: (_, _) => const SizedBox(width: 10),
+          itemBuilder: (_, _) => const SkeletonPosterCard(width: 152),
+        ),
+      );
+    }
+
+    if (query.isError && query.data == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: _SectionRetryBanner(
+          message: 'Could not load current free games.',
+          onRetry: query.refetch,
+        ),
+      );
+    }
+
+    final games = query.data ?? const <FreeGame>[];
+    if (games.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.cardTranslucent,
+            borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+            border: Border.all(color: AppColors.borderHairline),
+          ),
+          child: Text(
+            'No active free games right now. Check the Freebies tab for upcoming giveaways.',
+            style: AppTypography.body(13, color: AppColors.mutedForeground),
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 224,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: games.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
+        itemBuilder: (context, index) {
+          final game = games[index];
+          final imageUrl = OfferPosterCard.selectPortraitImage(game.keyImages);
+          return _DashboardFreebieCard(
+            game: game,
+            imageUrl: imageUrl,
+            onTap: () => _openOfferDetail(
+              context,
+              offerId: game.id,
+              country: country,
+              title: game.title,
+              imageUrl: imageUrl,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildFeaturedDiscountsSection(
+    BuildContext context,
+    UseQueryResult<List<Offer>, Object> query,
+    String country,
+  ) {
+    if ((query.isPending || query.isLoading) && query.data == null) {
+      return SizedBox(
+        height: 204,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          itemCount: 3,
+          separatorBuilder: (_, _) => const SizedBox(width: 12),
+          itemBuilder: (_, _) => Shimmer(
+            child: SkeletonBox(
+              width: 248,
+              height: 204,
+              borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (query.isError && query.data == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: _SectionRetryBanner(
+          message: 'Could not load featured discounts.',
+          onRetry: query.refetch,
+        ),
+      );
+    }
+
+    final offers = query.data ?? const <Offer>[];
+    if (offers.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return SizedBox(
+      height: 210,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: offers.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        itemBuilder: (context, index) {
+          final offer = offers[index];
+          final imageUrl = OfferListTile.selectWideImage(offer.keyImages);
+          return _FeaturedDiscountCard(
+            offer: offer,
+            imageUrl: imageUrl,
+            onTap: () => _openOfferDetail(
+              context,
+              offerId: offer.id,
+              country: country,
+              title: offer.title,
+              imageUrl: OfferPosterCard.selectPortraitImage(offer.keyImages),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildTopSellersSection(
+    BuildContext context,
+    UseQueryResult<List<Offer>, Object> query,
+    String country,
+  ) {
+    if ((query.isPending || query.isLoading) && query.data == null) {
+      return _RankedListSkeleton(count: 6);
+    }
+
+    if (query.isError && query.data == null) {
+      return _SectionRetryBanner(
+        message: 'Could not load top sellers.',
+        onRetry: query.refetch,
+      );
+    }
+
+    final offers = query.data ?? const <Offer>[];
+    if (offers.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.cardTranslucent,
+        borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+        border: Border.all(color: AppColors.borderHairline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < offers.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: AppColors.borderSubtle),
+            _TopSellerRow(
+              rank: i + 1,
+              offer: offers[i],
+              onTap: () => _openOfferDetail(
+                context,
+                offerId: offers[i].id,
+                country: country,
+                title: offers[i].title,
+                imageUrl: OfferPosterCard.selectPortraitImage(
+                  offers[i].keyImages,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUpcomingSection(
+    BuildContext context,
+    UseQueryResult<List<Offer>, Object> query,
+    String country,
+  ) {
+    if ((query.isPending || query.isLoading) && query.data == null) {
+      return _RankedListSkeleton(count: 5);
+    }
+
+    if (query.isError && query.data == null) {
+      return _SectionRetryBanner(
+        message: 'Could not load upcoming releases.',
+        onRetry: query.refetch,
+      );
+    }
+
+    final offers = query.data ?? const <Offer>[];
+    if (offers.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.cardTranslucent,
+        borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+        border: Border.all(color: AppColors.borderHairline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < offers.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: AppColors.borderSubtle),
+            _UpcomingOfferRow(
+              offer: offers[i],
+              onTap: () => _openOfferDetail(
+                context,
+                offerId: offers[i].id,
+                country: country,
+                title: offers[i].title,
+                imageUrl: OfferPosterCard.selectPortraitImage(
+                  offers[i].keyImages,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGenresSection(
+    BuildContext context,
+    UseQueryResult<List<GenreWithOffers>, Object> query,
+  ) {
+    if ((query.isPending || query.isLoading) && query.data == null) {
+      return SizedBox(
+        height: 156,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          itemCount: 4,
+          separatorBuilder: (_, _) => const SizedBox(width: 10),
+          itemBuilder: (_, _) => Shimmer(
+            child: SkeletonBox(
+              width: 148,
+              height: 156,
+              borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (query.isError && query.data == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: _SectionRetryBanner(
+          message: 'Could not load genres.',
+          onRetry: query.refetch,
+        ),
+      );
+    }
+
+    final genres = (query.data ?? const <GenreWithOffers>[]).take(8).toList();
+    if (genres.isEmpty) return const SizedBox.shrink();
+
+    return SizedBox(
+      height: 156,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: genres.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
+        itemBuilder: (context, index) {
+          final genre = genres[index];
+          return SizedBox(
+            width: 148,
+            child: GenreCard(
+              genreWithOffers: genre,
+              onTap: () => _openGenre(context, genre.genre),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SearchTriggerBar extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _SearchTriggerBar({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Search games, DLCs, bundles',
+      child: Material(
+        color: AppColors.cardTranslucent,
+        borderRadius: BorderRadius.circular(AppColors.radiusPill),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          splashColor: AppColors.primary.withValues(alpha: 0.14),
+          child: Container(
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppColors.radiusPill),
+              border: Border.all(color: AppColors.borderHairline, width: 1),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.search_rounded,
+                  size: 20,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Search games, DLCs, bundles...',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.body(
+                      14,
+                      color: AppColors.mutedForeground,
+                    ),
+                  ),
+                ),
+                const Icon(
+                  Icons.tune_rounded,
+                  size: 18,
+                  color: AppColors.mutedForeground,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickFilterChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _QuickFilterChip({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.cardTranslucent,
+      borderRadius: BorderRadius.circular(AppColors.radiusPill),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        splashColor: AppColors.primary.withValues(alpha: 0.14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppColors.radiusPill),
+            border: Border.all(color: AppColors.borderHairline),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14.5, color: AppColors.primaryLight),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: AppTypography.body(
+                  12.5,
+                  weight: FontWeight.w600,
+                  color: AppColors.foreground,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TelemetryCell extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color valueColor;
+
+  const _TelemetryCell({
+    required this.label,
+    required this.value,
+    this.valueColor = AppColors.foreground,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
           Text(
             value,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
-            ),
+            style: AppTypography.display(
+              19,
+              weight: FontWeight.w700,
+              color: valueColor,
+            ).copyWith(fontFeatures: AppTypography.tabular),
           ),
           const SizedBox(height: 2),
           Text(
             label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              color: AppColors.textMuted,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMiniStat(String label, String value) {
-    return Column(
-      children: [
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            color: AppColors.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w500,
-            color: AppColors.textMuted,
-          ),
-          textAlign: TextAlign.center,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSectionHeader(String title, IconData icon, Color color) {
-    return Row(
-      children: [
-        Container(
-          width: 4,
-          height: 20,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Icon(icon, color: color, size: 18),
-        const SizedBox(width: 8),
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
-          ),
-        ),
-      ],
-    );
-  }
-
-  String? _getThumbnailUrl(FreeGame game) {
-    if (game.keyImages.isEmpty) return null;
-
-    // Prefer Thumbnail, then DieselGameBoxTall, then any image
-    final thumbnail = game.keyImages
-        .where((img) => img.type == 'Thumbnail')
-        .firstOrNull;
-    if (thumbnail != null) return thumbnail.url;
-
-    final boxTall = game.keyImages
-        .where((img) => img.type == 'DieselGameBoxTall')
-        .firstOrNull;
-    if (boxTall != null) return boxTall.url;
-
-    return game.keyImages.first.url;
-  }
-
-  Widget _buildFreeGameCard(BuildContext context, FreeGame game) {
-    final thumbnailUrl = _getThumbnailUrl(game);
-    return GestureDetector(
-      onTap: () => _openGame(
-        context,
-        game.id,
-        title: game.title,
-        imageUrl: thumbnailUrl,
-      ),
-      child: Container(
-        width: 200,
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(13),
-                  topRight: Radius.circular(13),
-                ),
-                child: thumbnailUrl != null
-                    ? ProgressiveImage(
-                        imageUrl: thumbnailUrl,
-                        fit: BoxFit.cover,
-                        placeholderWidth: 20,
-                        finalWidth: 400,
-                      )
-                    : _buildPlaceholder(),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    game.title,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.success.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: const Text(
-                      'FREE',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.success,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSaleCard(BuildContext context, FollowedGameEntry game) {
-    return GestureDetector(
-      onTap: () => _openGame(
-        context,
-        game.offerId,
-        title: game.title,
-        imageUrl: game.thumbnailUrl,
-      ),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: SizedBox(
-                width: 56,
-                height: 56,
-                child: game.thumbnailUrl != null
-                    ? ProgressiveImage(
-                        imageUrl: game.thumbnailUrl!,
-                        fit: BoxFit.cover,
-                        placeholderWidth: 10,
-                        finalWidth: 120,
-                      )
-                    : _buildPlaceholder(),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    game.title,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          game.formattedOriginalPrice,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textMuted,
-                            decoration: TextDecoration.lineThrough,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          game.formattedCurrentPrice,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.success,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.success,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                '-${game.discountPercent}%',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPlaceholder() {
-    return Container(
-      color: AppColors.surfaceLight,
-      child: const Center(
-        child: Icon(
-          Icons.videogame_asset_rounded,
-          color: AppColors.textMuted,
-          size: 24,
-        ),
-      ),
-    );
-  }
-}
-
-class _CreatorCodeBanner extends HookWidget {
-  static const _dismissedKey = 'creator_code_banner_dismissed_at';
-
-  @override
-  Widget build(BuildContext context) {
-    final isDismissed = useState<bool?>(null);
-
-    // Check if banner was dismissed within the last month
-    useEffect(() {
-      SharedPreferences.getInstance().then((prefs) {
-        final dismissedAt = prefs.getInt(_dismissedKey);
-        if (dismissedAt != null) {
-          final dismissedDate = DateTime.fromMillisecondsSinceEpoch(
-            dismissedAt,
-          );
-          final now = DateTime.now();
-          final difference = now.difference(dismissedDate);
-          // Show again after 30 days
-          isDismissed.value = difference.inDays < 30;
-        } else {
-          isDismissed.value = false;
-        }
-      });
-      return null;
-    }, []);
-
-    // Still loading preference
-    if (isDismissed.value == null) {
-      return const SizedBox.shrink();
-    }
-
-    if (isDismissed.value!) {
-      return const SizedBox.shrink();
-    }
-
-    void dismissBanner() async {
-      isDismissed.value = true;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(_dismissedKey, DateTime.now().millisecondsSinceEpoch);
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.primary.withValues(alpha: 0.15),
-            AppColors.primary.withValues(alpha: 0.05),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(
-              Icons.favorite_rounded,
-              color: AppColors.primary,
-              size: 22,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Support egdata.app',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      'Use creator code ',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () {
-                        Clipboard.setData(const ClipboardData(text: 'EGDATA'));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: const Text('Creator code copied!'),
-                            backgroundColor: AppColors.surface,
-                            behavior: SnackBarBehavior.floating,
-                            duration: const Duration(seconds: 2),
-                          ),
-                        );
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: const Text(
-                          'EGDATA',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primary,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Text(
-                      ' in the Epic Games Store',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          GestureDetector(
-            onTap: dismissBanner,
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Icon(
-                Icons.close_rounded,
-                color: AppColors.textMuted,
-                size: 18,
-              ),
-            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.body(11.5, color: AppColors.mutedForeground),
           ),
         ],
       ),
@@ -1096,86 +969,618 @@ class _CreatorCodeBanner extends HookWidget {
   }
 }
 
-class _CreatorCodeMiniBanner extends HookWidget {
-  const _CreatorCodeMiniBanner();
+class _WatchlistSaleAlertBanner extends StatelessWidget {
+  final int count;
+  final VoidCallback? onTap;
+
+  const _WatchlistSaleAlertBanner({required this.count, this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final isDismissed = useState<bool?>(null);
-
-    // Check if main banner was dismissed (show mini banner only when dismissed)
-    useEffect(() {
-      SharedPreferences.getInstance().then((prefs) {
-        final dismissedAt = prefs.getInt(_CreatorCodeBanner._dismissedKey);
-        if (dismissedAt != null) {
-          final dismissedDate = DateTime.fromMillisecondsSinceEpoch(
-            dismissedAt,
-          );
-          final now = DateTime.now();
-          final difference = now.difference(dismissedDate);
-          // Show mini banner only when main banner is dismissed (within 30 days)
-          isDismissed.value = difference.inDays < 30;
-        } else {
-          isDismissed.value = false;
-        }
-      });
-      return null;
-    }, []);
-
-    // Still loading or main banner is showing
-    if (isDismissed.value == null || !isDismissed.value!) {
-      return const SizedBox.shrink();
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 20, bottom: 20),
-      child: GestureDetector(
-        onTap: () {
-          Clipboard.setData(const ClipboardData(text: 'EGDATA'));
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('Creator code copied!'),
-              backgroundColor: AppColors.surface,
-              behavior: SnackBarBehavior.floating,
-              duration: const Duration(seconds: 2),
-            ),
-          );
-        },
+    return Material(
+      color: AppColors.primary.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
+            borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+            border: Border.all(
+              color: AppColors.primary.withValues(alpha: 0.35),
+            ),
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.favorite_rounded, color: AppColors.primary, size: 16),
-              const SizedBox(width: 8),
-              Text(
-                'Support us with creator code ',
-                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+              const Icon(
+                Icons.local_offer_rounded,
+                size: 18,
+                color: AppColors.primary,
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: const Text(
-                  'EGDATA',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.primary,
-                    letterSpacing: 0.5,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '$count followed ${count == 1 ? 'game is' : 'games are'} on sale right now',
+                  style: AppTypography.body(
+                    13,
+                    weight: FontWeight.w600,
+                    color: AppColors.foreground,
+                    tabularFigures: true,
                   ),
                 ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: AppColors.primary,
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _DashboardFreebieCard extends StatelessWidget {
+  final FreeGame game;
+  final String? imageUrl;
+  final VoidCallback onTap;
+
+  const _DashboardFreebieCard({
+    required this.game,
+    required this.imageUrl,
+    required this.onTap,
+  });
+
+  String _formatCountdown(DateTime? endDate) {
+    if (endDate == null) return 'Free now';
+    final diff = endDate.difference(DateTime.now());
+    if (diff.isNegative) return 'Ending soon';
+    if (diff.inDays > 0) return '${diff.inDays}d ${diff.inHours % 24}h left';
+    if (diff.inHours > 0) {
+      return '${diff.inHours}h ${diff.inMinutes % 60}m left';
+    }
+    return '${diff.inMinutes}m left';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 158,
+      child: Material(
+        color: AppColors.cardTranslucent,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          splashColor: AppColors.emerald.withValues(alpha: 0.14),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AppColors.emerald.withValues(alpha: 0.35),
+              ),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(9),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (imageUrl != null && imageUrl!.isNotEmpty)
+                    ProgressiveImage(
+                      imageUrl: imageUrl!,
+                      fit: BoxFit.cover,
+                      placeholderWidth: 20,
+                      finalWidth: 380,
+                    )
+                  else
+                    Container(
+                      color: AppColors.muted,
+                      child: const Center(
+                        child: Icon(
+                          Icons.card_giftcard_rounded,
+                          size: 32,
+                          color: AppColors.mutedForeground,
+                        ),
+                      ),
+                    ),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.0, 0.42, 0.72, 1.0],
+                        colors: [
+                          Color(0x3313151B),
+                          Colors.transparent,
+                          Color(0xC013151B),
+                          AppColors.background,
+                        ],
+                      ),
+                    ),
+                  ),
+                  const Positioned(
+                    top: 8,
+                    left: 8,
+                    child: FreePill(label: 'FREE', compact: true),
+                  ),
+                  Positioned(
+                    left: 10,
+                    right: 10,
+                    bottom: 10,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          game.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.display(
+                            13.5,
+                            weight: FontWeight.w600,
+                            color: AppColors.foreground,
+                            height: 1.22,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.timer_outlined,
+                              size: 12,
+                              color: AppColors.emeraldLight,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                _formatCountdown(game.giveaway?.endDate),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.body(
+                                  11,
+                                  weight: FontWeight.w600,
+                                  color: AppColors.emeraldLight,
+                                  tabularFigures: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FeaturedDiscountCard extends StatelessWidget {
+  final Offer offer;
+  final String? imageUrl;
+  final VoidCallback onTap;
+
+  const _FeaturedDiscountCard({
+    required this.offer,
+    required this.imageUrl,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final totalPrice = offer.price?.totalPrice;
+    final discountPercent = totalPrice?.discountPercent ?? 0;
+
+    return SizedBox(
+      width: 248,
+      child: Material(
+        color: AppColors.cardTranslucent,
+        borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          splashColor: AppColors.primary.withValues(alpha: 0.14),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+              border: Border.all(color: AppColors.borderHairline),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 16:9 Artwork with bottom-right DiscountPill
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (imageUrl != null && imageUrl!.isNotEmpty)
+                        ProgressiveImage(
+                          imageUrl: imageUrl!,
+                          fit: BoxFit.cover,
+                          placeholderWidth: 20,
+                          finalWidth: 500,
+                        )
+                      else
+                        Container(
+                          color: AppColors.muted,
+                          child: const Center(
+                            child: Icon(
+                              Icons.videogame_asset_rounded,
+                              color: AppColors.mutedForeground,
+                              size: 28,
+                            ),
+                          ),
+                        ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: [0.55, 1.0],
+                            colors: [Colors.transparent, Color(0xCC13151B)],
+                          ),
+                        ),
+                      ),
+                      if (discountPercent > 0)
+                        Positioned(
+                          right: 8,
+                          bottom: 8,
+                          child: DiscountPill(discountPercent, compact: true),
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        offer.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.display(
+                          13.5,
+                          weight: FontWeight.w600,
+                          color: AppColors.foreground,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      if (totalPrice != null)
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: PriceDisplay(
+                            currentPrice: totalPrice.discountPrice,
+                            originalPrice: totalPrice.originalPrice,
+                            currencyCode: totalPrice.currencyCode,
+                            compact: true,
+                            showDiscountPill: false,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopSellerRow extends StatelessWidget {
+  final int rank;
+  final Offer offer;
+  final VoidCallback onTap;
+
+  const _TopSellerRow({
+    required this.rank,
+    required this.offer,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final posterUrl = OfferPosterCard.selectPortraitImage(offer.keyImages);
+    final totalPrice = offer.price?.totalPrice;
+
+    return InkWell(
+      onTap: onTap,
+      splashColor: AppColors.primary.withValues(alpha: 0.12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 26,
+              child: Text(
+                '#$rank',
+                style: AppTypography.display(
+                  14,
+                  weight: FontWeight.w700,
+                  color: rank == 1
+                      ? AppColors.primary
+                      : AppColors.mutedForeground,
+                ).copyWith(fontFeatures: AppTypography.tabular),
+              ),
+            ),
+            const SizedBox(width: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(5),
+              child: SizedBox(
+                width: 36,
+                height: 48,
+                child: posterUrl != null && posterUrl.isNotEmpty
+                    ? ProgressiveImage(
+                        imageUrl: posterUrl,
+                        fit: BoxFit.cover,
+                        placeholderWidth: 16,
+                        finalWidth: 120,
+                      )
+                    : Container(
+                        color: AppColors.muted,
+                        child: const Icon(
+                          Icons.videogame_asset_rounded,
+                          size: 16,
+                          color: AppColors.mutedForeground,
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    offer.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.display(
+                      13.5,
+                      weight: FontWeight.w600,
+                      color: AppColors.foreground,
+                    ),
+                  ),
+                  if (offer.seller != null &&
+                      offer.seller!.name.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      offer.seller!.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.body(
+                        11.5,
+                        color: AppColors.mutedForeground,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (totalPrice != null) ...[
+              const SizedBox(width: 10),
+              PriceDisplay(
+                currentPrice: totalPrice.discountPrice,
+                originalPrice: totalPrice.originalPrice,
+                currencyCode: totalPrice.currencyCode,
+                compact: true,
+                showDiscountPill: false,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UpcomingOfferRow extends StatelessWidget {
+  final Offer offer;
+  final VoidCallback onTap;
+
+  const _UpcomingOfferRow({required this.offer, required this.onTap});
+
+  String _formatReleaseDate(DateTime? date) {
+    if (date == null) return 'TBA';
+    // Treat far-future placeholder years (e.g. 2099) as TBA
+    if (date.year >= 2090) return 'TBA';
+    return DateFormat('MMM d, y').format(date.toLocal());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final posterUrl = OfferPosterCard.selectPortraitImage(offer.keyImages);
+    final releaseDate = offer.releaseDate ?? offer.pcReleaseDate;
+
+    return InkWell(
+      onTap: onTap,
+      splashColor: AppColors.primary.withValues(alpha: 0.12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(5),
+              child: SizedBox(
+                width: 36,
+                height: 48,
+                child: posterUrl != null && posterUrl.isNotEmpty
+                    ? ProgressiveImage(
+                        imageUrl: posterUrl,
+                        fit: BoxFit.cover,
+                        placeholderWidth: 16,
+                        finalWidth: 120,
+                      )
+                    : Container(
+                        color: AppColors.muted,
+                        child: const Icon(
+                          Icons.videogame_asset_rounded,
+                          size: 16,
+                          color: AppColors.mutedForeground,
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    offer.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.display(
+                      13.5,
+                      weight: FontWeight.w600,
+                      color: AppColors.foreground,
+                    ),
+                  ),
+                  if (offer.seller != null &&
+                      offer.seller!.name.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      offer.seller!.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.body(
+                        11.5,
+                        color: AppColors.mutedForeground,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.muted,
+                borderRadius: BorderRadius.circular(AppColors.radiusSm),
+                border: Border.all(color: AppColors.borderHairline),
+              ),
+              child: Text(
+                _formatReleaseDate(releaseDate),
+                style: AppTypography.body(
+                  11,
+                  weight: FontWeight.w600,
+                  color: AppColors.mutedForeground,
+                  tabularFigures: true,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RankedListSkeleton extends StatelessWidget {
+  final int count;
+
+  const _RankedListSkeleton({required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    return Shimmer(
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.cardTranslucent,
+          borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+          border: Border.all(color: AppColors.borderHairline),
+        ),
+        child: Column(
+          children: List.generate(
+            count,
+            (index) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  SkeletonBox(
+                    width: 36,
+                    height: 48,
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SkeletonBox(
+                          width: 160,
+                          height: 14,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        const SizedBox(height: 6),
+                        SkeletonBox(
+                          width: 90,
+                          height: 11,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SkeletonBox(
+                    width: 54,
+                    height: 16,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionRetryBanner extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _SectionRetryBanner({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.cardTranslucent,
+        borderRadius: BorderRadius.circular(AppColors.radiusMedium),
+        border: Border.all(color: AppColors.borderHairline),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.cloud_off_rounded,
+            size: 17,
+            color: AppColors.mutedForeground,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: AppTypography.body(12.5, color: AppColors.mutedForeground),
+            ),
+          ),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
       ),
     );
   }

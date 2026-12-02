@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+
 import '../database/database_service.dart';
 import '../utils/platform_utils.dart';
 import 'notification_service.dart';
@@ -25,7 +28,7 @@ String _generateUuid() {
       '${hex(bytes[10])}${hex(bytes[11])}${hex(bytes[12])}${hex(bytes[13])}${hex(bytes[14])}${hex(bytes[15])}';
 }
 
-/// Available push notification topics
+/// Available general push notification topics for egdata.app
 class PushTopics {
   static const String freeGames = 'free-games';
   static const String sales = 'sales';
@@ -34,7 +37,7 @@ class PushTopics {
   static const List<String> all = [freeGames, sales, releases];
 }
 
-/// Service for managing push notification subscriptions via FCM
+/// Service for managing egdata.app push notification subscriptions via FCM
 class PushService {
   final DatabaseService _db;
   final NotificationService _notification;
@@ -42,6 +45,13 @@ class PushService {
   FirebaseMessaging? _messaging;
   String? _fcmToken;
   bool _initialized = false;
+
+  StreamSubscription<String>? _tokenRefreshSub;
+  StreamSubscription<RemoteMessage>? _foregroundMessageSub;
+  StreamSubscription<RemoteMessage>? _messageOpenedAppSub;
+
+  /// Callback invoked when the user taps a background FCM notification.
+  void Function(Map<String, dynamic> data)? onNotificationOpened;
 
   PushService({
     required DatabaseService db,
@@ -77,16 +87,11 @@ class PushService {
     try {
       _messaging = FirebaseMessaging.instance;
 
-      // Don't request permission yet - wait until user opts in
-      // Just set up message handlers for when permission is granted
-
-      // On iOS, we need to wait for the APNS token before getting FCM token
-      // The APNS token is received asynchronously from Apple's servers
-      // Note: APNS tokens are NOT available on iOS simulators
+      // On iOS, we need to wait for the APNS token before getting FCM token.
+      // APNS tokens are not available on iOS simulators.
       if (Platform.isIOS) {
         final apnsToken = await _messaging!.getAPNSToken();
         if (apnsToken == null) {
-          // Likely running on simulator - APNS not available
           debugPrint(
             'PushService: APNS token not available (simulator or not configured)',
           );
@@ -100,13 +105,17 @@ class PushService {
       debugPrint('PushService: FCM Token: $_fcmToken');
 
       // Listen for token refresh
-      _messaging!.onTokenRefresh.listen(_handleTokenRefresh);
+      _tokenRefreshSub = _messaging!.onTokenRefresh.listen(_handleTokenRefresh);
 
       // Handle foreground messages
-      FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
+      _foregroundMessageSub = FirebaseMessaging.onMessage.listen(
+        _handleForegroundMessage,
+      );
 
       // Handle background message tap
-      FirebaseMessaging.onMessageOpenedApp.listen(_handleMessageOpenedApp);
+      _messageOpenedAppSub = FirebaseMessaging.onMessageOpenedApp.listen(
+        _handleMessageOpenedApp,
+      );
 
       _initialized = true;
     } catch (e) {
@@ -116,18 +125,40 @@ class PushService {
     }
   }
 
-  void _handleTokenRefresh(String newToken) async {
+  Future<void> _handleTokenRefresh(String newToken) async {
     debugPrint('PushService: FCM Token refreshed: $newToken');
     _fcmToken = newToken;
 
-    // If we have an existing subscription, we need to re-subscribe with the new token
-    final subscription = await _db.getPushSubscription();
-    if (subscription != null) {
-      // The old subscription is now invalid, delete it
-      await _db.clearAllPushSubscriptions();
+    try {
+      final subscriptions = await _db.getAllPushSubscriptions();
+      if (subscriptions.isEmpty) return;
+
+      final messaging = _messaging ?? FirebaseMessaging.instance;
+      final topicsToResubscribe = <String>{};
+      final now = DateTime.now();
+
+      for (final subscription in subscriptions) {
+        subscription.endpoint = newToken;
+        subscription.updatedAt = now;
+        await _db.savePushSubscription(subscription);
+        topicsToResubscribe.addAll(subscription.topics);
+      }
+
+      for (final topic in topicsToResubscribe) {
+        try {
+          debugPrint('PushService: Re-subscribing to FCM topic: $topic');
+          await messaging.subscribeToTopic(topic);
+        } catch (e) {
+          debugPrint('PushService: Failed to re-subscribe to $topic: $e');
+        }
+      }
+
       debugPrint(
-        'PushService: Token changed, subscription cleared. User needs to re-subscribe.',
+        'PushService: Saved refreshed token and re-subscribed to '
+        '${topicsToResubscribe.length} topics',
       );
+    } catch (e) {
+      debugPrint('PushService: Error handling token refresh: $e');
     }
   }
 
@@ -138,10 +169,12 @@ class PushService {
 
     // Show local notification for foreground messages
     if (message.notification != null) {
+      final offerId = message.data['offerId'] as String?;
+      final type = message.data['type'] as String?;
       _notification.showNotification(
-        title: message.notification!.title ?? 'EGData',
+        title: message.notification!.title ?? 'egdata.app',
         body: message.notification!.body ?? '',
-        payload: message.data['offerId'] as String?,
+        payload: offerId ?? type,
       );
     }
   }
@@ -150,8 +183,25 @@ class PushService {
     debugPrint(
       'PushService: Message opened app: ${message.notification?.title}',
     );
-    // Handle navigation based on message data
-    // This can be expanded to navigate to specific pages
+    onNotificationOpened?.call(Map<String, dynamic>.from(message.data));
+  }
+
+  /// Returns the notification data payload if the app was launched from a
+  /// terminated state by tapping an FCM notification, or `null` otherwise.
+  Future<Map<String, dynamic>?> getInitialNotificationData() async {
+    if (!PlatformUtils.isMobile || Firebase.apps.isEmpty) {
+      return null;
+    }
+
+    try {
+      final messaging = _messaging ?? FirebaseMessaging.instance;
+      final initialMessage = await messaging.getInitialMessage();
+      if (initialMessage == null) return null;
+      return Map<String, dynamic>.from(initialMessage.data);
+    } catch (e) {
+      debugPrint('PushService: Failed to get initial notification message: $e');
+      return null;
+    }
   }
 
   /// Subscribe to push notifications using FCM topics
@@ -189,8 +239,8 @@ class PushService {
         );
       }
 
-      // Get/refresh FCM token after permission is granted
-      // On iOS, APNS tokens are not available on simulators
+      // Get/refresh FCM token after permission is granted.
+      // On iOS, APNS tokens are not available on simulators.
       if (Platform.isIOS) {
         final apnsToken = await _messaging!.getAPNSToken();
         if (apnsToken == null) {
@@ -209,31 +259,38 @@ class PushService {
       }
       debugPrint('PushService: FCM Token after permission: $_fcmToken');
 
-      // Generate a local subscription ID
-      final subscriptionId = _generateUuid();
+      final existing = await _db.getPushSubscription();
+      final mergedTopics = {
+        if (existing != null) ...existing.topics,
+        ...topics,
+      }.toList();
 
       // Subscribe to FCM topics directly
-      for (final topic in topics) {
+      for (final topic in mergedTopics) {
         debugPrint('PushService: Subscribing to FCM topic: $topic');
         await _messaging!.subscribeToTopic(topic);
       }
 
-      // Save subscription locally
-      final entry = PushSubscriptionEntry()
-        ..subscriptionId = subscriptionId
+      final now = DateTime.now();
+      final entry = existing ?? PushSubscriptionEntry()
+        ..subscriptionId = existing?.subscriptionId ?? _generateUuid()
+        ..createdAt = existing?.createdAt ?? now;
+      entry
         ..endpoint = _fcmToken ?? 'fcm'
-        ..topics = topics
-        ..createdAt = DateTime.now();
+        ..topics = mergedTopics
+        ..updatedAt = now;
+
       await _db.savePushSubscription(entry);
 
       debugPrint(
-        'PushService: Successfully subscribed to ${topics.length} topics',
+        'PushService: Successfully subscribed to ${mergedTopics.length} topics',
       );
 
       return PushSubscriptionResult(
         success: true,
-        subscriptionId: subscriptionId,
-        message: 'Subscribed to push notifications',
+        subscriptionId: entry.subscriptionId,
+        message: 'Subscribed to egdata.app push notifications',
+        topics: mergedTopics,
       );
     } catch (e) {
       debugPrint('PushService: Failed to subscribe: $e');
@@ -247,28 +304,33 @@ class PushService {
   /// Unsubscribe from all push notifications
   Future<PushSubscriptionResult> unsubscribe() async {
     try {
-      final subscription = await _db.getPushSubscription();
+      final subscriptions = await _db.getAllPushSubscriptions();
       debugPrint(
-        'PushService: Unsubscribing, local subscription: ${subscription?.subscriptionId}',
+        'PushService: Unsubscribing, local subscriptions: ${subscriptions.length}',
       );
 
-      if (subscription == null) {
+      if (subscriptions.isEmpty) {
         return PushSubscriptionResult(
           success: true,
           message: 'No active subscription',
         );
       }
 
+      final allTopics = <String>{};
+      for (final subscription in subscriptions) {
+        allTopics.addAll(subscription.topics);
+      }
+
       // Unsubscribe from all FCM topics
       if (_messaging != null) {
-        for (final topic in subscription.topics) {
+        for (final topic in allTopics) {
           debugPrint('PushService: Unsubscribing from FCM topic: $topic');
           await _messaging!.unsubscribeFromTopic(topic);
         }
       }
 
-      // Delete local subscription
-      await _db.deletePushSubscription(subscription.subscriptionId);
+      // Delete all local subscriptions
+      await _db.clearAllPushSubscriptions();
       debugPrint('PushService: Successfully unsubscribed from all topics');
 
       return PushSubscriptionResult(
@@ -308,14 +370,16 @@ class PushService {
         );
       }
 
+      final uniqueTopics = topics.toSet();
+
       // Subscribe to FCM topics directly
-      for (final topic in topics) {
+      for (final topic in uniqueTopics) {
         debugPrint('PushService: Subscribing to FCM topic: $topic');
         await _messaging!.subscribeToTopic(topic);
       }
 
       // Update local topics
-      final updatedTopics = {...subscription.topics, ...topics}.toList();
+      final updatedTopics = {...subscription.topics, ...uniqueTopics}.toList();
       await _db.updatePushSubscriptionTopics(
         subscription.subscriptionId,
         updatedTopics,
@@ -327,6 +391,7 @@ class PushService {
 
       return PushSubscriptionResult(
         success: true,
+        subscriptionId: subscription.subscriptionId,
         message: 'Subscribed to topics',
         topics: updatedTopics,
       );
@@ -363,15 +428,17 @@ class PushService {
         );
       }
 
+      final uniqueTopics = topics.toSet();
+
       // Unsubscribe from FCM topics directly
-      for (final topic in topics) {
+      for (final topic in uniqueTopics) {
         debugPrint('PushService: Unsubscribing from FCM topic: $topic');
         await _messaging!.unsubscribeFromTopic(topic);
       }
 
       // Update local topics
       final updatedTopics = subscription.topics
-          .where((t) => !topics.contains(t))
+          .where((t) => !uniqueTopics.contains(t))
           .toList();
       await _db.updatePushSubscriptionTopics(
         subscription.subscriptionId,
@@ -384,6 +451,7 @@ class PushService {
 
       return PushSubscriptionResult(
         success: true,
+        subscriptionId: subscription.subscriptionId,
         message: 'Unsubscribed from topics',
         topics: updatedTopics,
       );
@@ -394,6 +462,96 @@ class PushService {
         error: 'Failed to unsubscribe from topics: $e',
       );
     }
+  }
+
+  /// Cleanly toggles a single topic (such as [PushTopics.freeGames],
+  /// [PushTopics.sales], or [PushTopics.releases]) and persists its state in Isar.
+  Future<PushSubscriptionResult> setTopicEnabled(
+    String topic,
+    bool enabled,
+  ) async {
+    final subscription = await _db.getPushSubscription();
+
+    if (enabled) {
+      if (subscription == null) {
+        return subscribe(topics: [topic]);
+      }
+      if (subscription.topics.contains(topic)) {
+        return PushSubscriptionResult(
+          success: true,
+          subscriptionId: subscription.subscriptionId,
+          message: 'Already subscribed to $topic',
+          topics: subscription.topics,
+        );
+      }
+      return subscribeToTopics(topics: [topic]);
+    } else {
+      if (subscription == null || !subscription.topics.contains(topic)) {
+        return PushSubscriptionResult(
+          success: true,
+          subscriptionId: subscription?.subscriptionId,
+          message: 'Already unsubscribed from $topic',
+          topics: subscription?.topics ?? const [],
+        );
+      }
+      return unsubscribeFromTopics(topics: [topic]);
+    }
+  }
+
+  /// Synchronizes the general notification topics ([PushTopics.freeGames],
+  /// [PushTopics.sales], [PushTopics.releases]) while preserving any per-offer
+  /// topic subscriptions in Isar.
+  Future<PushSubscriptionResult> syncGeneralTopics({
+    required bool freeGames,
+    required bool sales,
+    required bool releases,
+  }) async {
+    final desiredGeneral = <String>[
+      if (freeGames) PushTopics.freeGames,
+      if (sales) PushTopics.sales,
+      if (releases) PushTopics.releases,
+    ];
+
+    final subscription = await _db.getPushSubscription();
+    if (subscription == null) {
+      if (desiredGeneral.isEmpty) {
+        return PushSubscriptionResult(
+          success: true,
+          message: 'No topics to subscribe',
+          topics: const [],
+        );
+      }
+      return subscribe(topics: desiredGeneral);
+    }
+
+    final currentTopics = subscription.topics.toSet();
+    final toSubscribe = desiredGeneral
+        .where((topic) => !currentTopics.contains(topic))
+        .toList();
+    final toUnsubscribe = PushTopics.all
+        .where(
+          (topic) =>
+              !desiredGeneral.contains(topic) && currentTopics.contains(topic),
+        )
+        .toList();
+
+    PushSubscriptionResult? result;
+    if (toUnsubscribe.isNotEmpty) {
+      result = await unsubscribeFromTopics(topics: toUnsubscribe);
+      if (!result.success) return result;
+    }
+    if (toSubscribe.isNotEmpty) {
+      result = await subscribeToTopics(topics: toSubscribe);
+      if (!result.success) return result;
+    }
+
+    final updated = await _db.getPushSubscription();
+    return PushSubscriptionResult(
+      success: true,
+      subscriptionId: updated?.subscriptionId ?? subscription.subscriptionId,
+      message: 'General topics synchronized',
+      topics: updated?.topics ?? subscription.topics,
+    );
   }
 
   /// Get current subscription status
@@ -413,7 +571,10 @@ class PushService {
   }
 
   void dispose() {
-    // Nothing to dispose for FCM-based subscriptions
+    _tokenRefreshSub?.cancel();
+    _foregroundMessageSub?.cancel();
+    _messageOpenedAppSub?.cancel();
+    onNotificationOpened = null;
   }
 }
 

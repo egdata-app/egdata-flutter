@@ -1,21 +1,21 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:home_widget/home_widget.dart';
 import '../models/widget_data.dart';
 import '../database/database_service.dart';
 import 'api_service.dart';
 
-/// Service for updating Android home screen widget with free games data
+/// Service for updating egdata.app mobile home screen widgets with free games data
 class WidgetService {
   final ApiService _api;
 
   WidgetService({ApiService? apiService}) : _api = apiService ?? ApiService();
 
-  /// Update widget with current free games data
-  Future<void> updateWidget() async {
+  /// Update widget with current free games data for [country]
+  Future<void> updateWidget({String country = 'US'}) async {
     try {
       // Fetch active free games
-      final games = await _fetchActiveFreeGames();
+      final games = await _fetchActiveFreeGames(country: country);
 
       // Limit to 6 games max for widget display
       final limitedGames = games.take(6).toList();
@@ -69,12 +69,12 @@ class WidgetService {
   }
 
   /// Fetch active free games from API (or DB on failure)
-  Future<List<FreeGame>> _fetchActiveFreeGames() async {
+  Future<List<FreeGame>> _fetchActiveFreeGames({String country = 'US'}) async {
     try {
       // Try API first with timeout to prevent hanging
-      final allGames = await _api.getFreeGames().timeout(
-        const Duration(seconds: 10),
-      );
+      final allGames = await _api
+          .getFreeGames(country: country)
+          .timeout(const Duration(seconds: 10));
       return _filterActiveGames(allGames);
     } catch (e) {
       debugPrint('API fetch failed, falling back to database: $e');

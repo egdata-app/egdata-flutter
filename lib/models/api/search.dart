@@ -64,7 +64,7 @@ enum SearchOfferType {
   }
 }
 
-/// Sort options for search results
+/// Sort options for v1 `/search` results.
 enum SearchSortBy {
   releaseDate('releaseDate'),
   lastModifiedDate('lastModifiedDate'),
@@ -76,12 +76,16 @@ enum SearchSortBy {
   price('price'),
   discount('discount'),
   discountPercent('discountPercent'),
+  priceUpdatedAt('priceUpdatedAt'),
   giveawayDate('giveawayDate'),
-  title('title'),
-  offerType('offerType');
+  @Deprecated('Unsupported by /v1/search; omitted from query parameters')
+  title('title');
 
   const SearchSortBy(this.value);
   final String value;
+
+  /// Whether this sort value is accepted by `GET /v1/search`.
+  bool get isSupportedInV1 => this != SearchSortBy.title;
 
   /// Display name for UI
   String get displayName {
@@ -106,12 +110,13 @@ enum SearchSortBy {
         return 'Discount';
       case SearchSortBy.discountPercent:
         return 'Discount %';
+      case SearchSortBy.priceUpdatedAt:
+        return 'Price Updated';
       case SearchSortBy.giveawayDate:
         return 'Giveaway Date';
+      // ignore: deprecated_member_use_from_same_package
       case SearchSortBy.title:
         return 'Title';
-      case SearchSortBy.offerType:
-        return 'Offer Type';
     }
   }
 }
@@ -125,7 +130,7 @@ enum SearchSortDir {
   final String value;
 }
 
-/// Price range filter for search
+/// Price range filter for search (minor currency units, e.g. cents)
 class PriceRange {
   final int? min;
   final int? max;
@@ -140,17 +145,18 @@ class PriceRange {
   }
 }
 
-/// Request body for the search API
+/// Request parameters for `GET /v1/search`
 class SearchRequest {
   final String? title;
   final SearchOfferType? offerType;
   final List<String>? tags;
   final List<String>? customAttributes;
+  final List<String>? technologies;
   final String? seller;
   final SearchSortBy? sortBy;
   final SearchSortDir? sortDir;
   final int? limit;
-  final int? page;
+  final String? cursor;
   final String? refundType;
   final bool? isCodeRedemptionOnly;
   final PriceRange? price;
@@ -160,18 +166,23 @@ class SearchRequest {
   final String? publisherDisplayName;
   final bool? excludeBlockchain;
   final bool? pastGiveaways;
+  final bool? isLowestPrice;
   final bool? isLowestPriceEver;
+  final String? facets;
+  final String? fields;
+  final String? locale;
 
   const SearchRequest({
     this.title,
     this.offerType,
     this.tags,
     this.customAttributes,
+    this.technologies,
     this.seller,
     this.sortBy,
     this.sortDir,
     this.limit,
-    this.page,
+    this.cursor,
     this.refundType,
     this.isCodeRedemptionOnly,
     this.price,
@@ -181,8 +192,145 @@ class SearchRequest {
     this.publisherDisplayName,
     this.excludeBlockchain,
     this.pastGiveaways,
+    this.isLowestPrice,
     this.isLowestPriceEver,
+    this.facets,
+    this.fields,
+    this.locale,
   });
+
+  SearchRequest copyWith({
+    String? title,
+    SearchOfferType? offerType,
+    List<String>? tags,
+    List<String>? customAttributes,
+    List<String>? technologies,
+    String? seller,
+    SearchSortBy? sortBy,
+    SearchSortDir? sortDir,
+    int? limit,
+    String? cursor,
+    String? refundType,
+    bool? isCodeRedemptionOnly,
+    PriceRange? price,
+    bool? onSale,
+    List<String>? categories,
+    String? developerDisplayName,
+    String? publisherDisplayName,
+    bool? excludeBlockchain,
+    bool? pastGiveaways,
+    bool? isLowestPrice,
+    bool? isLowestPriceEver,
+    String? facets,
+    String? fields,
+    String? locale,
+  }) {
+    return SearchRequest(
+      title: title ?? this.title,
+      offerType: offerType ?? this.offerType,
+      tags: tags ?? this.tags,
+      customAttributes: customAttributes ?? this.customAttributes,
+      technologies: technologies ?? this.technologies,
+      seller: seller ?? this.seller,
+      sortBy: sortBy ?? this.sortBy,
+      sortDir: sortDir ?? this.sortDir,
+      limit: limit ?? this.limit,
+      cursor: cursor ?? this.cursor,
+      refundType: refundType ?? this.refundType,
+      isCodeRedemptionOnly: isCodeRedemptionOnly ?? this.isCodeRedemptionOnly,
+      price: price ?? this.price,
+      onSale: onSale ?? this.onSale,
+      categories: categories ?? this.categories,
+      developerDisplayName: developerDisplayName ?? this.developerDisplayName,
+      publisherDisplayName: publisherDisplayName ?? this.publisherDisplayName,
+      excludeBlockchain: excludeBlockchain ?? this.excludeBlockchain,
+      pastGiveaways: pastGiveaways ?? this.pastGiveaways,
+      isLowestPrice: isLowestPrice ?? this.isLowestPrice,
+      isLowestPriceEver: isLowestPriceEver ?? this.isLowestPriceEver,
+      facets: facets ?? this.facets,
+      fields: fields ?? this.fields,
+      locale: locale ?? this.locale,
+    );
+  }
+
+  /// Serializes this request into flat query parameters accepted by `GET /v1/search`.
+  Map<String, String> toQueryParameters({
+    String? country,
+    String? fields,
+    String? facets,
+    String? locale,
+  }) {
+    final params = <String, String>{};
+
+    void addString(String key, String? value) {
+      final trimmed = value?.trim();
+      if (trimmed != null && trimmed.isNotEmpty) {
+        params[key] = trimmed;
+      }
+    }
+
+    void addCsv(String key, List<String>? values) {
+      if (values == null || values.isEmpty) return;
+      final cleaned = values
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (cleaned.isNotEmpty) {
+        params[key] = cleaned.join(',');
+      }
+    }
+
+    addString('title', title);
+    if (offerType != null) params['offerType'] = offerType!.value;
+    addCsv('tags', tags);
+    addCsv('categories', categories);
+    addCsv('customAttributes', customAttributes);
+    addCsv('technologies', technologies);
+    addString('seller', seller);
+    addString('developerDisplayName', developerDisplayName);
+    addString('publisherDisplayName', publisherDisplayName);
+    addString('refundType', refundType);
+    if (isCodeRedemptionOnly != null) {
+      params['isCodeRedemptionOnly'] = isCodeRedemptionOnly.toString();
+    }
+    if (excludeBlockchain != null) {
+      params['excludeBlockchain'] = excludeBlockchain.toString();
+    }
+    if (onSale != null) {
+      params['onSale'] = onSale.toString();
+    }
+    if (pastGiveaways != null) {
+      params['pastGiveaways'] = pastGiveaways.toString();
+    }
+    if (isLowestPrice != null) {
+      params['isLowestPrice'] = isLowestPrice.toString();
+    }
+    if (isLowestPriceEver != null) {
+      params['isLowestPriceEver'] = isLowestPriceEver.toString();
+    }
+    if (price?.min != null) {
+      params['priceMin'] = price!.min.toString();
+    }
+    if (price?.max != null) {
+      params['priceMax'] = price!.max.toString();
+    }
+    if (sortBy != null && sortBy!.isSupportedInV1) {
+      params['sortBy'] = sortBy!.value;
+    }
+    if (sortDir != null) {
+      params['sortDir'] = sortDir!.value;
+    }
+    if (limit != null) {
+      params['limit'] = limit.toString();
+    }
+    addString('cursor', cursor);
+    addString('country', country);
+    addString('fields', fields ?? this.fields);
+    addString('facets', facets ?? this.facets);
+    addString('locale', locale ?? this.locale);
+
+    return params;
+  }
 
   Map<String, dynamic> toJson() {
     final map = <String, dynamic>{};
@@ -191,11 +339,14 @@ class SearchRequest {
     if (offerType != null) map['offerType'] = offerType!.value;
     if (tags != null) map['tags'] = tags;
     if (customAttributes != null) map['customAttributes'] = customAttributes;
+    if (technologies != null) map['technologies'] = technologies;
     if (seller != null) map['seller'] = seller;
-    if (sortBy != null) map['sortBy'] = sortBy!.value;
+    if (sortBy != null && sortBy!.isSupportedInV1) {
+      map['sortBy'] = sortBy!.value;
+    }
     if (sortDir != null) map['sortDir'] = sortDir!.value;
     if (limit != null) map['limit'] = limit;
-    if (page != null) map['page'] = page;
+    if (cursor != null) map['cursor'] = cursor;
     if (refundType != null) map['refundType'] = refundType;
     if (isCodeRedemptionOnly != null) {
       map['isCodeRedemptionOnly'] = isCodeRedemptionOnly;
@@ -211,7 +362,11 @@ class SearchRequest {
     }
     if (excludeBlockchain != null) map['excludeBlockchain'] = excludeBlockchain;
     if (pastGiveaways != null) map['pastGiveaways'] = pastGiveaways;
-    if (isLowestPriceEver != null) map['isLowestPrice'] = isLowestPriceEver;
+    if (isLowestPrice != null) map['isLowestPrice'] = isLowestPrice;
+    if (isLowestPriceEver != null) map['isLowestPriceEver'] = isLowestPriceEver;
+    if (facets != null) map['facets'] = facets;
+    if (fields != null) map['fields'] = fields;
+    if (locale != null) map['locale'] = locale;
 
     return map;
   }
@@ -226,8 +381,8 @@ class AggregationBucket {
 
   factory AggregationBucket.fromJson(Map<String, dynamic> json) {
     return AggregationBucket(
-      key: json['key'] as String,
-      docCount: json['doc_count'] as int,
+      key: (json['key'] as String?) ?? '',
+      docCount: (json['doc_count'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -240,9 +395,12 @@ class Aggregation {
 
   factory Aggregation.fromJson(Map<String, dynamic> json) {
     return Aggregation(
-      buckets: (json['buckets'] as List<dynamic>)
-          .map((e) => AggregationBucket.fromJson(e as Map<String, dynamic>))
-          .toList(),
+      buckets:
+          (json['buckets'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(AggregationBucket.fromJson)
+              .toList() ??
+          [],
     );
   }
 }
@@ -263,15 +421,16 @@ class PriceStats {
       max: (json['max'] as num?)?.toDouble(),
       avg: (json['avg'] as num?)?.toDouble(),
       sum: (json['sum'] as num?)?.toDouble(),
-      count: json['count'] as int?,
+      count: (json['count'] as num?)?.toInt(),
     );
   }
 }
 
-/// Search aggregations
+/// Search aggregations / facets
 class SearchAggregations {
   final Aggregation? offerType;
   final Aggregation? tags;
+  final Aggregation? technologies;
   final Aggregation? developer;
   final Aggregation? publisher;
   final Aggregation? seller;
@@ -280,6 +439,7 @@ class SearchAggregations {
   SearchAggregations({
     this.offerType,
     this.tags,
+    this.technologies,
     this.developer,
     this.publisher,
     this.seller,
@@ -287,24 +447,28 @@ class SearchAggregations {
   });
 
   factory SearchAggregations.fromJson(Map<String, dynamic> json) {
+    final rawPriceStats = json['priceStats'] ?? json['price_stats'];
     return SearchAggregations(
-      offerType: json['offerType'] != null
+      offerType: json['offerType'] is Map<String, dynamic>
           ? Aggregation.fromJson(json['offerType'] as Map<String, dynamic>)
           : null,
-      tags: json['tags'] != null
+      tags: json['tags'] is Map<String, dynamic>
           ? Aggregation.fromJson(json['tags'] as Map<String, dynamic>)
           : null,
-      developer: json['developer'] != null
+      technologies: json['technologies'] is Map<String, dynamic>
+          ? Aggregation.fromJson(json['technologies'] as Map<String, dynamic>)
+          : null,
+      developer: json['developer'] is Map<String, dynamic>
           ? Aggregation.fromJson(json['developer'] as Map<String, dynamic>)
           : null,
-      publisher: json['publisher'] != null
+      publisher: json['publisher'] is Map<String, dynamic>
           ? Aggregation.fromJson(json['publisher'] as Map<String, dynamic>)
           : null,
-      seller: json['seller'] != null
+      seller: json['seller'] is Map<String, dynamic>
           ? Aggregation.fromJson(json['seller'] as Map<String, dynamic>)
           : null,
-      priceStats: json['price_stats'] != null
-          ? PriceStats.fromJson(json['price_stats'] as Map<String, dynamic>)
+      priceStats: rawPriceStats is Map<String, dynamic>
+          ? PriceStats.fromJson(rawPriceStats)
           : null,
     );
   }
@@ -316,22 +480,27 @@ class SearchMeta {
   final bool timedOut;
   final bool cached;
 
-  SearchMeta({required this.ms, required this.timedOut, required this.cached});
+  SearchMeta({required this.ms, required this.timedOut, this.cached = false});
 
   factory SearchMeta.fromJson(Map<String, dynamic> json) {
     return SearchMeta(
-      ms: json['ms'] as int,
-      timedOut: json['timed_out'] as bool,
-      cached: json['cached'] as bool,
+      ms:
+          (json['tookMs'] as num?)?.toInt() ??
+          (json['ms'] as num?)?.toInt() ??
+          0,
+      timedOut:
+          (json['timedOut'] as bool?) ?? (json['timed_out'] as bool?) ?? false,
+      cached: (json['cached'] as bool?) ?? false,
     );
   }
 }
 
-/// Response from the search API
+/// Response from `GET /v1/search`
 class SearchResponse {
   final int total;
   final List<Offer> offers;
-  final int page;
+  final String? nextCursor;
+  final bool hasMore;
   final int limit;
   final SearchAggregations? aggregations;
   final SearchMeta? meta;
@@ -339,26 +508,68 @@ class SearchResponse {
   SearchResponse({
     required this.total,
     required this.offers,
-    required this.page,
+    this.nextCursor,
+    this.hasMore = false,
     required this.limit,
     this.aggregations,
     this.meta,
   });
 
-  factory SearchResponse.fromJson(Map<String, dynamic> json) {
+  /// Parses the v1 `{ data: [...], meta: { pagination, facets, result } }` envelope.
+  factory SearchResponse.fromV1Json(Map<String, dynamic> json) {
+    final rawOffers = json['data'] as List<dynamic>? ?? const [];
+    final offers = rawOffers
+        .whereType<Map<String, dynamic>>()
+        .map(Offer.fromJson)
+        .toList();
+
+    final metaMap = json['meta'] as Map<String, dynamic>? ?? const {};
+    final pagination =
+        metaMap['pagination'] as Map<String, dynamic>? ?? const {};
+    final facetsMap = metaMap['facets'] as Map<String, dynamic>?;
+    final resultMap = metaMap['result'] as Map<String, dynamic>?;
+
+    final nextCursor = pagination['nextCursor'] as String?;
+    final hasMore = (pagination['hasMore'] as bool?) ?? (nextCursor != null);
+
     return SearchResponse(
-      total: json['total'] as int,
-      offers: (json['offers'] as List<dynamic>)
-          .map((e) => Offer.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      page: json['page'] as int,
-      limit: json['limit'] as int,
-      aggregations: json['aggregations'] != null
+      total: (pagination['total'] as num?)?.toInt() ?? offers.length,
+      offers: offers,
+      nextCursor: nextCursor,
+      hasMore: hasMore,
+      limit: (pagination['limit'] as num?)?.toInt() ?? offers.length,
+      aggregations: facetsMap != null && facetsMap.isNotEmpty
+          ? SearchAggregations.fromJson(facetsMap)
+          : null,
+      meta: resultMap != null ? SearchMeta.fromJson(resultMap) : null,
+    );
+  }
+
+  /// Parses either a v1 envelope or a legacy search response.
+  factory SearchResponse.fromJson(Map<String, dynamic> json) {
+    if (json.containsKey('data')) {
+      return SearchResponse.fromV1Json(json);
+    }
+
+    final rawOffers = json['offers'] as List<dynamic>? ?? const [];
+    final offers = rawOffers
+        .whereType<Map<String, dynamic>>()
+        .map(Offer.fromJson)
+        .toList();
+    final nextCursor = json['nextCursor'] as String?;
+
+    return SearchResponse(
+      total: (json['total'] as num?)?.toInt() ?? offers.length,
+      offers: offers,
+      nextCursor: nextCursor,
+      hasMore: (json['hasMore'] as bool?) ?? (nextCursor != null),
+      limit: (json['limit'] as num?)?.toInt() ?? offers.length,
+      aggregations: json['aggregations'] is Map<String, dynamic>
           ? SearchAggregations.fromJson(
               json['aggregations'] as Map<String, dynamic>,
             )
           : null,
-      meta: json['meta'] != null
+      meta: json['meta'] is Map<String, dynamic>
           ? SearchMeta.fromJson(json['meta'] as Map<String, dynamic>)
           : null,
     );

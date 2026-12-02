@@ -1,95 +1,83 @@
-import 'dart:io';
+// Dart libraries
+import 'dart:async';
 import 'dart:ui';
-import 'dart:convert';
-import 'package:flutter/material.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_in_app_messaging/firebase_in_app_messaging.dart';
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
-import 'package:firebase_performance/firebase_performance.dart';
+
+// Package imports
 import 'package:firebase_app_check/firebase_app_check.dart';
-import 'package:fluquery/fluquery.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:firebase_in_app_messaging/firebase_in_app_messaging.dart';
+import 'package:firebase_performance/firebase_performance.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:fluquery/fluquery.dart';
+
+// Local imports
 import 'app_shell.dart';
-import 'utils/platform_utils.dart';
-import 'services/analytics_service.dart';
-import 'services/widget_service.dart';
-import 'services/follow_service.dart';
-import 'services/playtime_service.dart';
-import 'services/push_service.dart';
-import 'services/notification_service.dart';
-import 'services/sync_service.dart';
-import 'services/epic_auth_service.dart';
-import 'services/upload_service.dart';
-import 'services/sync_queue_service.dart';
 import 'database/database_service.dart';
-import 'pages/mobile_offer_detail_page.dart';
-import 'pages/free_games_page.dart';
-import 'tray_popup_window_app.dart';
+import 'models/app_page.dart';
+import 'services/analytics_service.dart';
+import 'services/app_settings_scope.dart';
+import 'services/notification_service.dart';
 import 'shell_controller.dart';
-import 'widgets/app_sidebar.dart';
-import 'widgets/custom_title_bar.dart';
-import 'widgets/glassmorphic_bottom_nav.dart';
+import 'theme/app_theme.dart';
+import 'utils/platform_utils.dart';
 
-// Desktop-only imports (conditionally used)
-import 'package:window_manager/window_manager.dart';
-import 'package:launch_at_startup/launch_at_startup.dart';
-import 'package:windows_single_instance/windows_single_instance.dart';
+export 'theme/app_theme.dart' show AppColors;
 
-import 'package:desktop_webview_window/desktop_webview_window.dart';
+// App version - keep in sync with pubspec.yaml (updated by CI release workflow)
+const String appVersion = '1.4.0';
 
-// App version - keep in sync with pubspec.yaml
-const String appVersion = '1.2.1';
-
-// Global key for navigation from the MethodChannel
+/// Global navigator key for routing from platform channels and deep links.
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
-void main(List<String> args) async {
-  if (runWebViewTitleBarWidget(args)) {
-    return;
-  }
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  final trayPopupPayload = _getTrayPopupPayload(args);
-  if (trayPopupPayload != null) {
-    runApp(TrayPopupWindowApp(initialPayload: trayPopupPayload));
-    return;
-  }
-
-  // Load environment variables (currently not used, but kept for future configuration)
+  // Load optional environment variables.
   try {
     await dotenv.load(fileName: '.env');
-  } catch (e) {
+  } catch (_) {
     debugPrint('Warning: .env file not found (optional).');
   }
 
-  // Initialize Database
+  // Initialize local Isar database.
   final dbService = await DatabaseService.getInstance();
 
-  // Initialize Notification Service
+  // Initialize local notifications.
   final notificationService = NotificationService();
   try {
     await notificationService.init();
   } catch (e) {
     debugPrint('Notification service initialization failed: $e');
-    // Non-fatal - continue app initialization
   }
 
-  // Initialize Firebase for mobile platforms
+  // Load persisted mobile settings (country, notification preferences).
+  final settingsController = AppSettingsController();
+  try {
+    await settingsController.load();
+  } catch (e) {
+    debugPrint('Settings load failed, using defaults: $e');
+  }
+
+  // Initialize Firebase services on mobile platforms.
   if (PlatformUtils.isMobile) {
     try {
       await Firebase.initializeApp();
 
-      // Initialize App Check (using Play Integrity for Android, App Attest for iOS)
-      // ignore: deprecated_member_use
+      // Activate App Check (Play Integrity for Android, App Attest for iOS).
       await FirebaseAppCheck.instance.activate(
-        // ignore: deprecated_member_use
-        androidProvider: AndroidProvider.playIntegrity,
-        // ignore: deprecated_member_use
-        appleProvider: AppleProvider.appAttest,
+        providerAndroid: kDebugMode
+            ? const AndroidDebugProvider()
+            : const AndroidPlayIntegrityProvider(),
+        providerApple: kDebugMode
+            ? const AppleDebugProvider()
+            : const AppleAppAttestWithDeviceCheckFallbackProvider(),
       );
 
-      // Initialize Crashlytics
+      // Configure Crashlytics fatal error reporting.
       FlutterError.onError =
           FirebaseCrashlytics.instance.recordFlutterFatalError;
       PlatformDispatcher.instance.onError = (error, stack) {
@@ -97,165 +85,23 @@ void main(List<String> args) async {
         return true;
       };
 
-      // Enable Performance Monitoring
-      FirebasePerformance.instance.setPerformanceCollectionEnabled(true);
-
+      // Enable Performance Monitoring, Analytics, and In-App Messaging.
+      unawaited(
+        FirebasePerformance.instance.setPerformanceCollectionEnabled(true),
+      );
       await AnalyticsService().initialize();
-      FirebaseInAppMessaging.instance.setMessagesSuppressed(false);
+      unawaited(AnalyticsService().setUserCountry(settingsController.country));
+      unawaited(FirebaseInAppMessaging.instance.setMessagesSuppressed(false));
     } catch (e) {
       debugPrint('Firebase initialization failed: $e');
     }
-
-    // Update widget with latest free games data (non-blocking)
-    if (Platform.isAndroid || Platform.isIOS) {
-      // Fire and forget - don't block app startup
-      WidgetService().updateWidget().catchError((e) {
-        debugPrint('Widget update failed: $e');
-      });
-    }
-  }
-
-  // Desktop-only initialization
-  if (PlatformUtils.isDesktop) {
-    await _initDesktop(args);
   }
 
   runApp(
-    EGDataApp(dbService: dbService, notificationService: notificationService),
-  );
-}
-
-Map<String, dynamic>? _getTrayPopupPayload(List<String> args) {
-  if (args.length < 3 || args[0] != 'multi_window') {
-    return null;
-  }
-
-  try {
-    final payload = jsonDecode(args[2]) as Map<String, dynamic>;
-    if (payload['windowType'] == 'trayPopup') {
-      return payload;
-    }
-  } catch (_) {
-    return null;
-  }
-
-  return null;
-}
-
-/// Initialize desktop-specific features
-Future<void> _initDesktop(List<String> args) async {
-  if (PlatformUtils.isWindows) {
-    await WindowsSingleInstance.ensureSingleInstance(
-      args,
-      'egdata_client_single_instance',
-      onSecondWindow: (args) async {
-        await windowManager.show();
-        await windowManager.focus();
-      },
-    );
-  }
-
-  await windowManager.ensureInitialized();
-  await windowManager.setPreventClose(true);
-
-  const windowOptions = WindowOptions(
-    size: Size(1280, 800),
-    minimumSize: Size(900, 650),
-    center: true,
-    backgroundColor: Colors.transparent,
-    skipTaskbar: false,
-    titleBarStyle: TitleBarStyle.hidden,
-    title: 'EGData Library Companion',
-  );
-
-  await windowManager.waitUntilReadyToShow(windowOptions, () async {
-    await windowManager.show();
-    await windowManager.focus();
-  });
-
-  if (PlatformUtils.isWindows) {
-    launchAtStartup.setup(
-      appName: 'EGData Library Companion',
-      appPath: Platform.resolvedExecutable,
-    );
-  }
-}
-
-class AppColors {
-  // Backgrounds
-  static const Color background = Color(0xFF0A0A0A);
-  static const Color surface = Color(0xFF141414);
-  static const Color surfaceLight = Color(0xFF1A1A1A);
-  static const Color surfaceHover = Color(0xFF1E1E1E);
-
-  // Glassmorphism
-  static Color get surfaceGlass => Colors.white.withValues(alpha: 0.03);
-  static Color get borderGlass => Colors.white.withValues(alpha: 0.08);
-
-  // Borders
-  static const Color border = Color(0xFF1F1F1F);
-  static const Color borderLight = Color(0xFF2A2A2A);
-
-  // Primary accent (Cyan)
-  static const Color primary = Color(0xFF00D4FF);
-  static const Color primaryLight = Color(0xFF5CE1FF);
-  static const Color primaryDark = Color(0xFF00A3CC);
-  static const Color primaryMuted = Color(0xFF0891B2);
-
-  // Secondary accents
-  static const Color accent = Color(0xFF8B5CF6);
-  static const Color accentPink = Color(0xFFEC4899);
-
-  // Text
-  static const Color textPrimary = Color(0xFFFFFFFF);
-  static const Color textSecondary = Color(0xFF9CA3AF);
-  static const Color textMuted = Color(0xFF6B7280);
-
-  // Status colors
-  static const Color success = Color(0xFF10B981);
-  static const Color warning = Color(0xFFF59E0B);
-  static const Color error = Color(0xFFEF4444);
-
-  // Border radius constants
-  static const double radiusSmall = 8.0;
-  static const double radiusMedium = 12.0;
-  static const double radiusLarge = 16.0;
-
-  // Background decorations
-  static BoxDecoration get radialGradientBackground => const BoxDecoration(
-    gradient: RadialGradient(
-      center: Alignment(-0.5, -0.8),
-      radius: 1.5,
-      colors: [Color(0xFF1A1A2E), Color(0xFF0F0F14), Color(0xFF0A0A0A)],
-      stops: [0.0, 0.4, 0.8],
-    ),
-  );
-
-  static BoxDecoration get accentGlowBackground => BoxDecoration(
-    gradient: RadialGradient(
-      center: const Alignment(0.8, 0.6),
-      radius: 1.2,
-      colors: [primary.withValues(alpha: 0.03), Colors.transparent],
-      stops: const [0.0, 0.6],
-    ),
-  );
-
-  static BoxDecoration get mobileRadialGradientBackground =>
-      const BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(0.0, -0.3),
-          radius: 1.8,
-          colors: [Color(0xFF1A1A2E), Color(0xFF0F0F14), Color(0xFF0A0A0A)],
-          stops: [0.0, 0.35, 0.7],
-        ),
-      );
-
-  static BoxDecoration get mobileAccentGlowBackground => BoxDecoration(
-    gradient: RadialGradient(
-      center: const Alignment(0.6, -0.4),
-      radius: 1.0,
-      colors: [primary.withValues(alpha: 0.04), Colors.transparent],
-      stops: const [0.0, 0.5],
+    EGDataApp(
+      dbService: dbService,
+      notificationService: notificationService,
+      settingsController: settingsController,
     ),
   );
 }
@@ -263,11 +109,13 @@ class AppColors {
 class EGDataApp extends StatefulWidget {
   final DatabaseService dbService;
   final NotificationService notificationService;
+  final AppSettingsController? settingsController;
 
   const EGDataApp({
     super.key,
     required this.dbService,
     required this.notificationService,
+    this.settingsController,
   });
 
   @override
@@ -275,245 +123,194 @@ class EGDataApp extends StatefulWidget {
 }
 
 class _EGDataAppState extends State<EGDataApp> {
-  late final QueryClient _queryClient;
-  final ShellController _shellController = ShellController();
-  static const platform = MethodChannel('com.ignacioaldama.egdata/widget');
+  static const MethodChannel _widgetChannel = MethodChannel(
+    'com.ignacioaldama.egdata/widget',
+  );
 
-  // Services for detail page navigation
-  late final FollowService _followService;
-  late final PushService _pushService;
-  late final SyncService _syncService;
-  late final EpicAuthService _epicAuthService;
-  late final UploadService _uploadService;
-  late final SyncQueueService _syncQueueService;
-  late PlaytimeService? _playtimeService;
+  late final QueryClient _queryClient;
+  late final AppSettingsController _settingsController;
+  late final bool _ownsSettingsController;
+  final ShellController _shellController = ShellController();
+  final GlobalKey<AppShellState> _shellKey = GlobalKey<AppShellState>();
 
   @override
   void initState() {
     super.initState();
     _queryClient = QueryClient();
-
-    // Initialize services with the shared instances
-    _followService = FollowService(db: widget.dbService);
-    _pushService = PushService(
-      db: widget.dbService,
-      notification: widget.notificationService,
-    );
-    _syncService = SyncService(
-      db: widget.dbService,
-      notification: widget.notificationService,
-    );
-    _epicAuthService = EpicAuthService();
-    _uploadService = UploadService();
-    _syncQueueService = SyncQueueService(
-      authService: _epicAuthService,
-      uploadService: _uploadService,
-      db: widget.dbService,
-    );
-
-    if (PlatformUtils.isDesktop) {
-      _playtimeService = PlaytimeService(
-        db: widget.dbService,
-        getInstalledGames: () => [], // No tracking on mobile/main entry
-      );
-    } else {
-      _playtimeService = null;
+    _ownsSettingsController = widget.settingsController == null;
+    _settingsController = widget.settingsController ?? AppSettingsController();
+    if (_ownsSettingsController) {
+      unawaited(_settingsController.load());
     }
 
     _initWidgetChannel();
   }
 
   void _initWidgetChannel() {
-    if (!Platform.isAndroid && !Platform.isIOS) return;
+    if (!PlatformUtils.isMobile) return;
 
-    platform.setMethodCallHandler((call) async {
-      if (call.method == "onOfferSelected") {
-        final String? offerId = call.arguments as String?;
-        if (offerId != null) {
-          _navigateToOffer(offerId);
-        }
+    _widgetChannel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'onOfferSelected':
+          final offerId = call.arguments as String?;
+          if (offerId != null && offerId.trim().isNotEmpty) {
+            _openOffer(offerId);
+          }
+        case 'onAction':
+          _handleWidgetActionPayload(call.arguments);
+        default:
+          break;
       }
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkInitialWidgetClick();
+      unawaited(_checkInitialWidgetAction());
     });
   }
 
-  Future<void> _checkInitialWidgetClick() async {
+  Future<void> _checkInitialWidgetAction() async {
     try {
-      // First check for wear tile actions (supports both free_games and open_offer)
-      final Map<dynamic, dynamic>? pendingAction = await platform.invokeMethod(
+      final dynamic pendingAction = await _widgetChannel.invokeMethod<dynamic>(
         'getPendingAction',
       );
-
-      if (pendingAction != null) {
-        final String? action = pendingAction['action'] as String?;
-        final String? offerId = pendingAction['offerId'] as String?;
-
-        if (action == 'free_games') {
-          _navigateToFreeGames();
-          return;
-        } else if (action == 'open_offer' && offerId != null) {
-          _navigateToOffer(offerId);
-          return;
-        }
-      }
-
-      // Fallback: check for legacy pending offer ID (home widget)
-      final String? offerId = await platform.invokeMethod('getPendingOfferId');
-      if (offerId != null) {
-        _navigateToOffer(offerId);
+      if (_handleWidgetActionPayload(pendingAction)) {
+        return;
       }
     } catch (e) {
-      debugPrint("Error checking initial widget click: $e");
+      debugPrint('Widget channel getPendingAction failed: $e');
+    }
+
+    // Check legacy/home-widget pending offer ID channels.
+    for (final method in const ['getPendingOfferId', 'getPendingOffer']) {
+      try {
+        final String? offerId = await _widgetChannel.invokeMethod<String>(
+          method,
+        );
+        if (offerId != null && offerId.trim().isNotEmpty) {
+          _openOffer(offerId);
+          return;
+        }
+      } on MissingPluginException {
+        // Channel method not registered on this platform.
+      } on PlatformException {
+        // Unimplemented method variant; continue checking fallback.
+      } catch (e) {
+        debugPrint('Widget channel $method failed: $e');
+      }
     }
   }
 
-  void _navigateToOffer(String offerId) {
-    navigatorKey.currentState?.push(
-      MaterialPageRoute(
-        builder: (context) => MobileOfferDetailPage(
-          offerId: offerId,
-          followService: _followService,
-          pushService: _pushService,
-          playtimeService: _playtimeService,
-        ),
-      ),
-    );
+  bool _handleWidgetActionPayload(dynamic payload) {
+    if (payload == null) return false;
+
+    String? action;
+    String? offerId;
+
+    if (payload is Map) {
+      action = payload['action'] as String?;
+      offerId = payload['offerId'] as String?;
+    } else if (payload is String) {
+      action = payload;
+    }
+
+    final normalizedAction = action?.trim().toLowerCase();
+    final trimmedOfferId = offerId?.trim();
+
+    if (normalizedAction == 'open_offer' &&
+        trimmedOfferId != null &&
+        trimmedOfferId.isNotEmpty) {
+      _openOffer(trimmedOfferId);
+      return true;
+    }
+
+    if (normalizedAction == 'free_games' || normalizedAction == 'freebies') {
+      _selectShellTab(AppPage.freeGames);
+      return true;
+    }
+
+    if (normalizedAction == 'home' || normalizedAction == 'dashboard') {
+      _selectShellTab(AppPage.dashboard);
+      return true;
+    }
+
+    if (normalizedAction == null &&
+        trimmedOfferId != null &&
+        trimmedOfferId.isNotEmpty) {
+      _openOffer(trimmedOfferId);
+      return true;
+    }
+
+    return false;
   }
 
-  void _navigateToFreeGames() {
-    navigatorKey.currentState?.push(
-      MaterialPageRoute(
-        builder: (context) => FreeGamesPage(
-          followService: _followService,
-          syncService: _syncService,
-          db: widget.dbService,
-          pushService: _pushService,
-        ),
-      ),
-    );
+  void _openOffer(String offerId) {
+    final trimmed = offerId.trim();
+    if (trimmed.isEmpty) return;
+
+    final shellState = _shellKey.currentState;
+    if (shellState != null) {
+      shellState.openOffer(trimmed);
+      return;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _shellKey.currentState?.openOffer(trimmed);
+    });
+  }
+
+  void _selectShellTab(AppPage page) {
+    final shellState = _shellKey.currentState;
+    if (shellState != null) {
+      shellState.selectTab(page, popToRoot: true);
+      return;
+    }
+
+    _shellController.selectPage(page);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _shellKey.currentState?.selectTab(page, popToRoot: true);
+    });
   }
 
   @override
   void dispose() {
+    if (PlatformUtils.isMobile) {
+      _widgetChannel.setMethodCallHandler(null);
+    }
     _queryClient.dispose();
-    _syncQueueService.dispose();
     _shellController.dispose();
+    if (_ownsSettingsController) {
+      _settingsController.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final baseTextTheme = ThemeData.dark().textTheme.apply(fontFamily: 'Inter');
-
     return QueryClientProvider(
       client: _queryClient,
-      child: MaterialApp(
-        navigatorKey: navigatorKey,
-        title: 'EGData Library Companion',
-        debugShowCheckedModeBanner: false,
-        themeMode: ThemeMode.dark,
-        navigatorObservers: [
-          if (AnalyticsService().observer != null) AnalyticsService().observer!,
-        ],
-        darkTheme: ThemeData(
-          brightness: Brightness.dark,
-          fontFamily: 'Inter',
-          colorScheme: const ColorScheme.dark(
-            surface: AppColors.surface,
-            primary: AppColors.primary,
-            secondary: AppColors.accent,
-            onSurface: AppColors.textPrimary,
-            outline: AppColors.border,
+      child: AppSettingsScope(
+        controller: _settingsController,
+        child: MaterialApp(
+          navigatorKey: navigatorKey,
+          title: 'egdata.app',
+          debugShowCheckedModeBanner: false,
+          themeMode: ThemeMode.dark,
+          theme: AppTheme.darkTheme,
+          darkTheme: AppTheme.darkTheme,
+          navigatorObservers: [
+            if (AnalyticsService().observer != null)
+              AnalyticsService().observer!,
+          ],
+          home: AppShell(
+            key: _shellKey,
+            dbService: widget.dbService,
+            notificationService: widget.notificationService,
+            settingsController: _settingsController,
+            shellController: _shellController,
+            queryClient: _queryClient,
           ),
-          scaffoldBackgroundColor: AppColors.background,
-          textTheme: baseTextTheme,
-        ),
-        builder: (context, child) {
-          if (PlatformUtils.isMobile) {
-            return _buildMobileOverlay(context, child!);
-          }
-          return _buildDesktopOverlay(context, child!);
-        },
-        home: AppShell(
-          queryClient: _queryClient,
-          epicAuthService: _epicAuthService,
-          uploadService: _uploadService,
-          syncQueueService: _syncQueueService,
-          shellController: _shellController,
         ),
       ),
-    );
-  }
-
-  Widget _buildDesktopOverlay(BuildContext context, Widget child) {
-    final showTitleBar = Platform.isWindows || Platform.isMacOS;
-    final titleBarHeight = showTitleBar ? 40.0 : 0.0;
-
-    return ListenableBuilder(
-      listenable: _shellController,
-      builder: (context, _) {
-        return Material(
-          color: Colors.transparent,
-          child: Stack(
-            children: [
-              Positioned.fill(child: child),
-              if (showTitleBar)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: CustomTitleBar(
-                    onClose: _shellController.handleClose ?? () {},
-                  ),
-                ),
-              Positioned(
-                top: titleBarHeight,
-                left: 0,
-                bottom: 0,
-                width: 220,
-                child: AppSidebar(
-                  currentPage: _shellController.currentPage,
-                  onPageSelected: (page) => _shellController.selectPage(page),
-                  latestVersion: _shellController.latestVersion,
-                  currentVersion: _shellController.currentVersion,
-                  syncQueueService: _shellController.syncQueueService,
-                  shellController: _shellController,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-      child: child,
-    );
-  }
-
-  Widget _buildMobileOverlay(BuildContext context, Widget child) {
-    return ListenableBuilder(
-      listenable: _shellController,
-      builder: (context, _) {
-        return Material(
-          color: Colors.transparent,
-          child: Stack(
-            children: [
-              Positioned.fill(child: child),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: GlassmorphicBottomNav(
-                  currentPage: _shellController.currentPage,
-                  onPageSelected: (page) => _shellController.selectPage(page),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-      child: child,
     );
   }
 }

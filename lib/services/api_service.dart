@@ -1,334 +1,702 @@
+// Dart libraries
 import 'dart:convert';
 import 'dart:io';
+
+// Package imports
 import 'package:http/http.dart' as http;
+
+// Local imports
 import '../models/api/api.dart';
+import 'mobile_auth_service.dart';
 
 export '../models/api/api.dart';
 
-/// Exception thrown when an API request fails
+/// Exception thrown when an egdata.app API request fails.
 class ApiException implements Exception {
   final String message;
   final int? statusCode;
+  final String? code;
+  final String? requestId;
+  final Duration? retryAfter;
 
-  ApiException(this.message, [this.statusCode]);
+  ApiException(
+    this.message, [
+    this.statusCode,
+    this.code,
+    this.requestId,
+    this.retryAfter,
+  ]);
+
+  ApiException.problem({
+    required this.message,
+    this.statusCode,
+    this.code,
+    this.requestId,
+    this.retryAfter,
+  });
 
   @override
-  String toString() =>
-      'ApiException: $message${statusCode != null ? ' (status: $statusCode)' : ''}';
+  String toString() {
+    final parts = <String>[
+      if (statusCode != null) 'status: $statusCode',
+      if (code != null && code!.isNotEmpty) 'code: $code',
+      if (requestId != null && requestId!.isNotEmpty) 'requestId: $requestId',
+    ];
+    return 'ApiException: $message'
+        '${parts.isNotEmpty ? ' (${parts.join(', ')})' : ''}';
+  }
 }
 
-/// Centralized API service for api.egdata.app endpoints
+/// Centralized `/v1` API service for `api.egdata.app`.
 class ApiService {
-  static const String baseUrl = 'https://api.egdata.app';
+  static const String defaultBaseUrl = MobileAuthService.defaultBaseUrl;
+  static const String userAgent = 'egdata.app/1.4.0 (mobile)';
 
   final http.Client _client;
+  final bool _ownsClient;
+  final MobileAuthService? _authService;
+  final String baseUrl;
   bool _bulkItemOffersSupported = true;
 
-  ApiService({http.Client? client}) : _client = client ?? http.Client();
+  ApiService({
+    http.Client? client,
+    MobileAuthService? authService,
+    String? baseUrl,
+  }) : _client = client ?? http.Client(),
+       _ownsClient = client == null,
+       _authService =
+           authService ??
+           (client == null
+               ? (baseUrl == null
+                     ? MobileAuthService.instance
+                     : MobileAuthService(baseUrl: baseUrl))
+               : null),
+       baseUrl = _normalizeBaseUrl(baseUrl ?? defaultBaseUrl);
 
-  /// Generic GET request that returns decoded JSON
-  Future<dynamic> _get(String endpoint, {String? apiKey}) async {
-    try {
-      final headers = <String, String>{};
-      if (apiKey != null) {
-        headers['X-API-Key'] = apiKey;
+  static String _normalizeBaseUrl(String value) {
+    final trimmed = value.trim();
+    if (trimmed.endsWith('/')) {
+      return trimmed.substring(0, trimmed.length - 1);
+    }
+    return trimmed;
+  }
+
+  /// Formats a [DateTime] as strict UTC ISO 8601 without fractional seconds
+  /// (`yyyy-MM-ddTHH:mm:ssZ`), as required by `/v1` timestamp query parameters.
+  static String formatUtcTimestamp(DateTime dateTime) {
+    final utc = dateTime.toUtc();
+    final y = utc.year.toString().padLeft(4, '0');
+    final m = utc.month.toString().padLeft(2, '0');
+    final d = utc.day.toString().padLeft(2, '0');
+    final h = utc.hour.toString().padLeft(2, '0');
+    final min = utc.minute.toString().padLeft(2, '0');
+    final s = utc.second.toString().padLeft(2, '0');
+    return '$y-$m-${d}T$h:$min:${s}Z';
+  }
+
+  Uri _buildUri(String endpoint, {Map<String, String>? queryParams}) {
+    final uri = Uri.parse('$baseUrl$endpoint');
+    if (queryParams == null || queryParams.isEmpty) {
+      return uri;
+    }
+    final merged = <String, String>{...uri.queryParameters, ...queryParams};
+    return uri.replace(queryParameters: merged);
+  }
+
+  Future<Map<String, String>> _buildHeaders({
+    bool forceRefresh = false,
+    Map<String, String>? extra,
+  }) async {
+    final headers = <String, String>{
+      'Accept': 'application/json',
+      'User-Agent': userAgent,
+    };
+    if (extra != null) {
+      headers.addAll(extra);
+    }
+    if (_authService != null) {
+      try {
+        final authHeaders = await _authService.getAuthHeaders(
+          forceRefresh: forceRefresh,
+        );
+        headers.addAll(authHeaders);
+      } on MobileAuthException catch (e) {
+        throw ApiException.problem(
+          message: e.message,
+          statusCode: e.statusCode ?? 401,
+          code: e.code ?? 'MOBILE_AUTH_FAILED',
+        );
       }
+    }
+    return headers;
+  }
 
-      final response = await _client.get(
-        Uri.parse('$baseUrl$endpoint'),
-        headers: headers.isEmpty ? null : headers,
+  Future<http.Response> _sendWithRetry(
+    Future<http.Response> Function(Map<String, String> headers) send, {
+    Map<String, String>? extraHeaders,
+  }) async {
+    var retried = false;
+    while (true) {
+      final headers = await _buildHeaders(
+        forceRefresh: retried,
+        extra: extraHeaders,
       );
-
-      if (response.statusCode == 200) {
-        return jsonDecode(response.body);
+      http.Response response;
+      try {
+        response = await send(headers);
+      } on SocketException catch (e) {
+        if (e.message.contains('cancelled') ||
+            e.message.contains('Connection attempt cancelled')) {
+          throw ApiException('Request cancelled', null);
+        }
+        throw ApiException('Network error: ${e.message}', null);
+      } on http.ClientException catch (e) {
+        if (e.message.contains('cancelled') ||
+            e.message.contains('Connection attempt cancelled') ||
+            e.message.contains('Connection closed')) {
+          throw ApiException('Request cancelled', null);
+        }
+        throw ApiException('Client error: ${e.message}', null);
       }
 
-      throw ApiException('GET $endpoint failed', response.statusCode);
-    } on SocketException catch (e) {
-      // Handle cancelled requests gracefully (happens during navigation)
-      if (e.message.contains('cancelled') ||
-          e.message.contains('Connection attempt cancelled')) {
-        throw ApiException('Request cancelled', null);
+      if (response.statusCode == 401 && _authService != null && !retried) {
+        retried = true;
+        await _authService.clearCachedToken();
+        continue;
       }
-      throw ApiException('Network error: ${e.message}', null);
-    } on http.ClientException catch (e) {
-      // Handle HTTP client exceptions (including cancelled requests)
-      // "Connection closed" happens when navigating away during a request
-      if (e.message.contains('cancelled') ||
-          e.message.contains('Connection attempt cancelled') ||
-          e.message.contains('Connection closed')) {
-        throw ApiException('Request cancelled', null);
-      }
-      throw ApiException('Client error: ${e.message}', null);
+
+      return response;
     }
   }
 
-  /// Generic POST request that returns decoded JSON
-  Future<dynamic> _post(
+  ApiException _parseError(
+    String method,
+    String endpoint,
+    http.Response response,
+  ) {
+    final headerRequestId = response.headers['x-request-id'];
+    final retryAfter = _parseRetryAfter(response.headers['retry-after']);
+    String message = '$method $endpoint failed';
+    String? code;
+    String? requestId = headerRequestId;
+    int statusCode = response.statusCode;
+
+    if (response.body.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          final detail = decoded['detail'] as String?;
+          final title = decoded['title'] as String?;
+          final fallbackMsg = decoded['message'] as String?;
+          if (detail != null && detail.isNotEmpty) {
+            message = detail;
+          } else if (title != null && title.isNotEmpty) {
+            message = title;
+          } else if (fallbackMsg != null && fallbackMsg.isNotEmpty) {
+            message = fallbackMsg;
+          }
+          code = decoded['code'] as String?;
+          final bodyRequestId = decoded['requestId'] as String?;
+          if (bodyRequestId != null && bodyRequestId.isNotEmpty) {
+            requestId = bodyRequestId;
+          }
+          final bodyStatus = decoded['status'];
+          if (bodyStatus is int) {
+            statusCode = bodyStatus;
+          }
+        }
+      } catch (_) {
+        // Non-JSON response body; retain default message.
+      }
+    }
+
+    return ApiException.problem(
+      message: message,
+      statusCode: statusCode,
+      code: code,
+      requestId: requestId,
+      retryAfter: retryAfter,
+    );
+  }
+
+  static Duration? _parseRetryAfter(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final trimmed = raw.trim();
+    final seconds = int.tryParse(trimmed);
+    if (seconds != null) {
+      return Duration(seconds: seconds < 0 ? 0 : seconds);
+    }
+    try {
+      final target = HttpDate.parse(trimmed).toUtc();
+      final diff = target.difference(DateTime.now().toUtc());
+      return diff.isNegative ? Duration.zero : diff;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Sends a GET request and returns the `{ data, meta }` envelope.
+  Future<Map<String, dynamic>> _getEnvelope(
+    String endpoint, {
+    Map<String, String>? queryParams,
+  }) async {
+    final uri = _buildUri(endpoint, queryParams: queryParams);
+    final response = await _sendWithRetry(
+      (headers) => _client.get(uri, headers: headers),
+    );
+
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic> && decoded.containsKey('data')) {
+        return decoded;
+      }
+      return {'data': decoded, 'meta': <String, dynamic>{}};
+    }
+
+    throw _parseError('GET', endpoint, response);
+  }
+
+  /// Sends a GET request and unwraps the `data` field of the v1 envelope.
+  Future<dynamic> _getData(
+    String endpoint, {
+    Map<String, String>? queryParams,
+  }) async {
+    final envelope = await _getEnvelope(endpoint, queryParams: queryParams);
+    return envelope['data'];
+  }
+
+  /// Sends a POST request and unwraps the `data` field of the v1 envelope.
+  Future<dynamic> _postData(
     String endpoint,
     Map<String, dynamic> body, {
     Map<String, String>? queryParams,
-    String? apiKey,
   }) async {
-    try {
-      var uri = Uri.parse('$baseUrl$endpoint');
-      if (queryParams != null && queryParams.isNotEmpty) {
-        uri = uri.replace(queryParameters: queryParams);
-      }
+    final uri = _buildUri(endpoint, queryParams: queryParams);
+    final encodedBody = jsonEncode(body);
+    final response = await _sendWithRetry(
+      (headers) => _client.post(uri, headers: headers, body: encodedBody),
+      extraHeaders: const {'Content-Type': 'application/json'},
+    );
 
-      final headers = {'Content-Type': 'application/json'};
-      if (apiKey != null) {
-        headers['X-API-Key'] = apiKey;
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic> && decoded.containsKey('data')) {
+        return decoded['data'];
       }
-
-      final response = await _client.post(
-        uri,
-        headers: headers,
-        body: jsonEncode(body),
-      );
-
-      // Accept 200 OK and 201 Created
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        return jsonDecode(response.body);
-      }
-
-      throw ApiException(
-        'POST $endpoint failed: ${response.body}',
-        response.statusCode,
-      );
-    } on SocketException catch (e) {
-      // Handle cancelled requests gracefully (happens during navigation)
-      if (e.message.contains('cancelled') ||
-          e.message.contains('Connection attempt cancelled')) {
-        throw ApiException('Request cancelled', null);
-      }
-      throw ApiException('Network error: ${e.message}', null);
-    } on http.ClientException catch (e) {
-      // Handle HTTP client exceptions (including cancelled requests)
-      // "Connection closed" happens when navigating away during a request
-      if (e.message.contains('cancelled') ||
-          e.message.contains('Connection attempt cancelled') ||
-          e.message.contains('Connection closed')) {
-        throw ApiException('Request cancelled', null);
-      }
-      throw ApiException('Client error: ${e.message}', null);
+      return decoded;
     }
+
+    throw _parseError('POST', endpoint, response);
   }
 
-  /// Generic DELETE request that returns decoded JSON
-  Future<dynamic> _delete(String endpoint, {String? apiKey}) async {
-    try {
-      final headers = <String, String>{};
-      if (apiKey != null) {
-        headers['X-API-Key'] = apiKey;
-      }
+  // ============================================
+  // Free Games & Discovery Endpoints
+  // ============================================
 
-      final response = await _client.delete(
-        Uri.parse('$baseUrl$endpoint'),
-        headers: headers.isEmpty ? null : headers,
-      );
-
-      // Accept 200 OK and 204 No Content
-      if (response.statusCode == 200 || response.statusCode == 204) {
-        if (response.body.isEmpty) {
-          return {'message': 'Success'};
-        }
-        return jsonDecode(response.body);
-      }
-
-      throw ApiException(
-        'DELETE $endpoint failed: ${response.body}',
-        response.statusCode,
-      );
-    } on SocketException catch (e) {
-      // Handle cancelled requests gracefully (happens during navigation)
-      if (e.message.contains('cancelled') ||
-          e.message.contains('Connection attempt cancelled')) {
-        throw ApiException('Request cancelled', null);
-      }
-      throw ApiException('Network error: ${e.message}', null);
-    } on http.ClientException catch (e) {
-      // Handle HTTP client exceptions (including cancelled requests)
-      // "Connection closed" happens when navigating away during a request
-      if (e.message.contains('cancelled') ||
-          e.message.contains('Connection attempt cancelled') ||
-          e.message.contains('Connection closed')) {
-        throw ApiException('Request cancelled', null);
-      }
-      throw ApiException('Client error: ${e.message}', null);
-    }
-  }
-
-  /// Fetches all currently free games
-  Future<List<FreeGame>> getFreeGames() async {
-    final data = await _get('/free-games') as List<dynamic>;
+  /// Fetches all currently active and upcoming free games.
+  Future<List<FreeGame>> getFreeGames({String? country}) async {
+    final queryParams = <String, String>{
+      if (country != null && country.isNotEmpty) 'country': country,
+    };
+    final data = await _getData('/free-games', queryParams: queryParams);
+    if (data is! List<dynamic>) return [];
     return data
-        .map((e) => FreeGame.fromJson(e as Map<String, dynamic>))
+        .whereType<Map<String, dynamic>>()
+        .map(FreeGame.fromJson)
         .toList();
   }
 
-  /// Fetches offer details including price information
-  Future<Offer> getOffer(String offerId) async {
-    final data = await _get('/offers/$offerId') as Map<String, dynamic>;
+  /// Fetches free games statistics.
+  Future<FreeGamesStats> getFreeGamesStats({String country = 'US'}) async {
+    final data =
+        await _getData('/free-games/stats', queryParams: {'country': country})
+            as Map<String, dynamic>;
+    return FreeGamesStats.fromJson(data);
+  }
+
+  /// Fetches homepage statistics.
+  Future<HomepageStats> getHomepageStats({String country = 'US'}) async {
+    final data =
+        await _getData('/stats/homepage', queryParams: {'country': country})
+            as Map<String, dynamic>;
+    return HomepageStats.fromJson(data);
+  }
+
+  /// Fetches genres with their top offers.
+  Future<List<GenreWithOffers>> getGenres() async {
+    final data = await _getData('/offers/genres');
+    if (data is! List<dynamic>) return [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(GenreWithOffers.fromJson)
+        .toList();
+  }
+
+  /// Fetches top-selling offers.
+  ///
+  /// Note: `/v1/offers/top-sellers` strictly accepts `locale`, `limit`, and
+  /// `cursor` (not `country`). [country] is retained on the signature for
+  /// caller consistency.
+  Future<List<Offer>> getTopSellers({
+    String country = 'US',
+    int limit = 10,
+    String? cursor,
+  }) async {
+    final queryParams = <String, String>{
+      'limit': limit.toString(),
+      if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+    };
+    final data = await _getData(
+      '/offers/top-sellers',
+      queryParams: queryParams,
+    );
+    if (data is! List<dynamic>) return [];
+    return data.whereType<Map<String, dynamic>>().map(Offer.fromJson).toList();
+  }
+
+  /// Fetches featured discounted offers.
+  ///
+  /// Note: `/v1/offers/featured-discounts` strictly accepts `country` and
+  /// `locale` (not `limit`), so [limit] is applied client-side.
+  Future<List<Offer>> getFeaturedDiscounts({
+    String country = 'US',
+    int limit = 10,
+  }) async {
+    final data = await _getData(
+      '/offers/featured-discounts',
+      queryParams: {'country': country},
+    );
+    if (data is! List<dynamic>) return [];
+    final offers = data
+        .whereType<Map<String, dynamic>>()
+        .map(Offer.fromJson)
+        .toList();
+    if (limit > 0 && offers.length > limit) {
+      return offers.sublist(0, limit);
+    }
+    return offers;
+  }
+
+  /// Fetches upcoming offers ordered by release date ascending.
+  Future<List<Offer>> getUpcomingOffers({
+    String country = 'US',
+    int limit = 10,
+    String? cursor,
+  }) async {
+    final queryParams = <String, String>{
+      'country': country,
+      'limit': limit.toString(),
+      if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+    };
+    final data = await _getData('/offers/upcoming', queryParams: queryParams);
+    if (data is! List<dynamic>) return [];
+    return data.whereType<Map<String, dynamic>>().map(Offer.fromJson).toList();
+  }
+
+  /// Fetches recently released offers ordered by release date descending.
+  Future<List<Offer>> getLatestReleased({
+    String country = 'US',
+    int limit = 10,
+    String? cursor,
+  }) async {
+    final queryParams = <String, String>{
+      'country': country,
+      'limit': limit.toString(),
+      if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+    };
+    final data = await _getData(
+      '/offers/latest-released',
+      queryParams: queryParams,
+    );
+    if (data is! List<dynamic>) return [];
+    return data.whereType<Map<String, dynamic>>().map(Offer.fromJson).toList();
+  }
+
+  /// Fetches recent global catalog changes for the activity pulse.
+  Future<ChangelogResponse> getRecentChangelog({
+    int limit = 10,
+    String? cursor,
+  }) async {
+    final queryParams = <String, String>{
+      'limit': limit.toString(),
+      if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+    };
+    final envelope = await _getEnvelope(
+      '/changelist',
+      queryParams: queryParams,
+    );
+    return ChangelogResponse.fromJson(envelope);
+  }
+
+  // ============================================
+  // Search Endpoint
+  // ============================================
+
+  /// Searches for offers using `GET /v1/search` with flat query parameters and
+  /// cursor pagination.
+  Future<SearchResponse> search(
+    SearchRequest request, {
+    String country = 'US',
+    String? fields,
+  }) async {
+    final queryParams = request.toQueryParameters(
+      country: country,
+      fields: fields,
+    );
+    final envelope = await _getEnvelope('/search', queryParams: queryParams);
+    return SearchResponse.fromV1Json(envelope);
+  }
+
+  // ============================================
+  // Offer Detail Endpoints
+  // ============================================
+
+  /// Fetches offer details including optional localized pricing.
+  Future<Offer> getOffer(String offerId, {String? country}) async {
+    final queryParams = <String, String>{
+      if (country != null && country.isNotEmpty) 'country': country,
+    };
+    final data =
+        await _getData('/offers/$offerId', queryParams: queryParams)
+            as Map<String, dynamic>;
     return Offer.fromJson(data);
   }
 
-  /// Fetches price information for an offer in a specific country
+  /// Fetches price information for an offer in a specific country.
   Future<TotalPrice?> getOfferPrice(
     String offerId, {
     String country = 'US',
   }) async {
     try {
-      final data =
-          await _get('/offers/$offerId/price?country=$country')
-              as Map<String, dynamic>;
-      final priceData = data['price'] as Map<String, dynamic>?;
-      return priceData != null ? TotalPrice.fromJson(priceData) : null;
+      final data = await _getData(
+        '/offers/$offerId/price',
+        queryParams: {'country': country},
+      );
+      if (data is! Map<String, dynamic>) return null;
+      final nested = data['price'] ?? data['totalPrice'];
+      if (nested is Map<String, dynamic>) {
+        return TotalPrice.fromJson(nested);
+      }
+      if (data.containsKey('originalPrice') ||
+          data.containsKey('discountPrice')) {
+        return TotalPrice.fromJson(data);
+      }
+      return null;
     } on ApiException catch (e) {
-      // Price may not exist for all offers
       if (e.statusCode == 404) return null;
       rethrow;
     }
   }
 
-  /// Fetches changelog/update history for an offer
+  /// Fetches a single paginated page of price history for an offer.
+  ///
+  /// Supply either [region] (e.g. `"US"`, `"EURO"`) or [country] (e.g. `"US"`).
+  /// When neither is provided, defaults to `country=US`.
+  Future<PriceHistoryPage> getOfferPriceHistory(
+    String offerId, {
+    String? region,
+    String? country,
+    DateTime? since,
+    int limit = 100,
+    String? cursor,
+  }) async {
+    try {
+      final queryParams = <String, String>{'limit': limit.toString()};
+      if (region != null && region.isNotEmpty) {
+        queryParams['region'] = region;
+      } else if (country != null && country.isNotEmpty) {
+        queryParams['country'] = country;
+      } else {
+        queryParams['country'] = 'US';
+      }
+      if (since != null) {
+        queryParams['since'] = formatUtcTimestamp(since);
+      }
+      if (cursor != null && cursor.isNotEmpty) {
+        queryParams['cursor'] = cursor;
+      }
+
+      final envelope = await _getEnvelope(
+        '/offers/$offerId/price-history',
+        queryParams: queryParams,
+      );
+      return PriceHistoryPage.fromV1Json(envelope);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) {
+        return PriceHistoryPage(entries: const [], limit: limit);
+      }
+      rethrow;
+    }
+  }
+
+  /// Automatically paginates `getOfferPriceHistory` up to [maxPages] pages
+  /// (default 5) and returns all entries combined for charting.
+  Future<List<PriceHistoryEntry>> getAllOfferPriceHistory(
+    String offerId, {
+    String? region,
+    String? country,
+    DateTime? since,
+    int limit = 100,
+    int maxPages = 5,
+  }) async {
+    final allEntries = <PriceHistoryEntry>[];
+    String? cursor;
+
+    for (var pageIndex = 0; pageIndex < maxPages; pageIndex++) {
+      final page = await getOfferPriceHistory(
+        offerId,
+        region: region,
+        country: country,
+        since: since,
+        limit: limit,
+        cursor: cursor,
+      );
+      allEntries.addAll(page.entries);
+      if (!page.hasMore ||
+          page.nextCursor == null ||
+          page.nextCursor!.isEmpty) {
+        break;
+      }
+      cursor = page.nextCursor;
+    }
+
+    return allEntries;
+  }
+
+  /// Fetches regional price comparisons across all eligible pricing regions.
+  Future<RegionalPrices> getOfferRegionalPrices(String offerId) async {
+    try {
+      final data = await _getData('/offers/$offerId/regional-price');
+      if (data is Map<String, dynamic>) {
+        return RegionalPrices.fromJson(data);
+      }
+      return const RegionalPrices(byRegion: {});
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) {
+        return const RegionalPrices(byRegion: {});
+      }
+      rethrow;
+    }
+  }
+
+  /// Fetches cursor-paginated changelog/update history for an offer.
   Future<ChangelogResponse> getOfferChangelog(
     String offerId, {
-    int limit = 5,
-    int page = 1,
+    int limit = 10,
+    String? cursor,
     String? query,
     String? type,
     String? field,
   }) async {
-    final params = <String, String>{
-      'limit': limit.toString(),
-      'page': page.toString(),
-    };
-    if (query != null) params['query'] = query;
-    if (type != null) params['type'] = type;
-    if (field != null) params['field'] = field;
+    final queryParams = <String, String>{'limit': limit.toString()};
+    if (cursor != null && cursor.isNotEmpty) queryParams['cursor'] = cursor;
+    if (query != null && query.isNotEmpty) queryParams['query'] = query;
+    if (type != null && type.isNotEmpty) queryParams['type'] = type;
+    if (field != null && field.isNotEmpty) queryParams['field'] = field;
 
-    final queryString = params.entries
-        .map((e) => '${e.key}=${Uri.encodeComponent(e.value)}')
-        .join('&');
-
-    final data =
-        await _get('/offers/$offerId/changelog?$queryString')
-            as Map<String, dynamic>;
-    return ChangelogResponse.fromJson(data);
+    final envelope = await _getEnvelope(
+      '/offers/$offerId/changelog',
+      queryParams: queryParams,
+    );
+    return ChangelogResponse.fromJson(envelope);
   }
 
-  /// Fetches features for an offer (single player, controller support, etc.)
+  /// Fetches features for an offer (single player, controller support, etc.).
   Future<OfferFeatures> getOfferFeatures(String offerId) async {
     final data =
-        await _get('/offers/$offerId/features') as Map<String, dynamic>;
+        await _getData('/offers/$offerId/features') as Map<String, dynamic>;
     return OfferFeatures.fromJson(data);
   }
 
-  /// Fetches achievements for an offer
+  /// Fetches achievements for an offer.
   Future<List<AchievementSet>> getOfferAchievements(String offerId) async {
-    final data = await _get('/offers/$offerId/achievements') as List<dynamic>;
+    final data = await _getData('/offers/$offerId/achievements');
+    if (data is! List<dynamic>) return [];
     return data
-        .map((e) => AchievementSet.fromJson(e as Map<String, dynamic>))
+        .whereType<Map<String, dynamic>>()
+        .map(AchievementSet.fromJson)
         .toList();
   }
 
-  /// Fetches How Long To Beat data for an offer
+  /// Fetches HowLongToBeat data for an offer.
   Future<OfferHltb?> getOfferHltb(String offerId) async {
     try {
-      final data = await _get('/offers/$offerId/hltb') as Map<String, dynamic>;
+      final data = await _getData('/offers/$offerId/hltb');
+      if (data is! Map<String, dynamic>) return null;
       return OfferHltb.fromJson(data);
     } on ApiException catch (e) {
-      // HLTB data may not exist for all games
       if (e.statusCode == 404) return null;
       rethrow;
     }
   }
 
-  /// Fetches IGDB data for an offer
-  Future<OfferIgdb?> getOfferIgdb(String offerId) async {
-    try {
-      final data = await _get('/offers/$offerId/igdb') as Map<String, dynamic>;
-      return OfferIgdb.fromJson(data);
-    } on ApiException catch (e) {
-      // IGDB data may not exist for all games
-      if (e.statusCode == 404) return null;
-      rethrow;
-    }
-  }
-
-  /// Fetches media (images and videos) for an offer
+  /// Fetches media (images and videos) for an offer.
   Future<OfferMedia?> getOfferMedia(String offerId) async {
     try {
-      final data = await _get('/offers/$offerId/media') as Map<String, dynamic>;
+      final data = await _getData('/offers/$offerId/media');
+      if (data is! Map<String, dynamic>) return null;
       return OfferMedia.fromJson(data);
     } on ApiException catch (e) {
-      // Media may not exist for all games
       if (e.statusCode == 404) return null;
       rethrow;
     }
   }
 
-  /// Fetches related offers (DLCs, editions, etc.)
-  Future<List<Offer>> getOfferRelated(String offerId) async {
-    final data = await _get('/offers/$offerId/related') as List<dynamic>;
-    return data.map((e) => Offer.fromJson(e as Map<String, dynamic>)).toList();
+  /// Fetches related offers (DLCs, editions, etc.).
+  Future<List<Offer>> getOfferRelated(String offerId, {String? country}) async {
+    final queryParams = <String, String>{
+      if (country != null && country.isNotEmpty) 'country': country,
+    };
+    final data = await _getData(
+      '/offers/$offerId/related',
+      queryParams: queryParams,
+    );
+    if (data is! List<dynamic>) return [];
+    return data.whereType<Map<String, dynamic>>().map(Offer.fromJson).toList();
   }
 
-  /// Fetches Epic ratings for an offer
+  /// Fetches Epic player ratings for an offer.
   Future<OfferRatings?> getOfferRatings(String offerId) async {
     try {
-      final data =
-          await _get('/offers/$offerId/ratings') as Map<String, dynamic>;
+      final data = await _getData('/offers/$offerId/ratings');
+      if (data is! Map<String, dynamic>) return null;
       return OfferRatings.fromJson(data);
     } on ApiException catch (e) {
-      // Ratings may not exist for all offers
       if (e.statusCode == 404) return null;
       rethrow;
     }
   }
 
-  /// Fetches poll data for an offer
+  /// Fetches poll data for an offer, unwrapping `data.poll`.
   Future<OfferPolls?> getOfferPolls(String offerId) async {
     try {
-      final data = await _get('/offers/$offerId/polls') as Map<String, dynamic>;
+      final data = await _getData('/offers/$offerId/polls');
+      if (data is! Map<String, dynamic>) return null;
+      if (data.containsKey('poll')) {
+        final poll = data['poll'];
+        if (poll is! Map<String, dynamic>) return null;
+        return OfferPolls.fromJson(poll);
+      }
       return OfferPolls.fromJson(data);
     } on ApiException catch (e) {
-      // Polls may not exist for all offers
       if (e.statusCode == 404) return null;
       rethrow;
     }
   }
 
-  /// Fetches top rankings for an offer
+  /// Fetches top rankings for an offer.
   Future<OfferTops?> getOfferTops(String offerId) async {
     try {
-      final data = await _get('/offers/$offerId/tops') as Map<String, dynamic>;
+      final data = await _getData('/offers/$offerId/tops');
+      if (data is! Map<String, dynamic>) return null;
       return OfferTops.fromJson(data);
     } on ApiException catch (e) {
-      // Tops may not exist for all offers
       if (e.statusCode == 404) return null;
       rethrow;
     }
   }
 
-  /// Fetches the base game for a DLC/add-on using sandbox/namespace
-  /// Returns null if this offer doesn't have a base game (i.e., it IS the base game)
-  Future<Offer?> getBaseGameBySandbox(String namespace) async {
-    try {
-      final data =
-          await _get('/sandboxes/$namespace/base-game') as Map<String, dynamic>;
-      return Offer.fromJson(data);
-    } on ApiException catch (e) {
-      // No base game means this offer IS the base game or error
-      if (e.statusCode == 404) return null;
-      rethrow;
-    }
-  }
-
-  /// Fetches age ratings for an offer
-  /// If [country] and [single] are provided, returns only that country's rating
-  /// Otherwise returns all available age ratings
+  /// Fetches age ratings for an offer.
   Future<AgeRatings?> getOfferAgeRatings(
     String offerId, {
     String? country,
@@ -336,112 +704,145 @@ class ApiService {
   }) async {
     try {
       final queryParams = <String, String>{};
-      if (country != null) queryParams['country'] = country;
+      if (country != null && country.isNotEmpty) {
+        queryParams['country'] = country;
+      }
       if (single) queryParams['single'] = 'true';
 
-      var uri = Uri.parse('$baseUrl/offers/$offerId/age-rating');
-      if (queryParams.isNotEmpty) {
-        uri = uri.replace(queryParameters: queryParams);
-      }
-
-      final response = await _client.get(uri);
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        return AgeRatings.fromJson(data);
-      }
-
-      throw ApiException(
-        'GET /offers/$offerId/age-rating failed',
-        response.statusCode,
+      final data = await _getData(
+        '/offers/$offerId/age-rating',
+        queryParams: queryParams,
       );
+      if (data is! Map<String, dynamic>) return null;
+      return AgeRatings.fromJson(data);
     } on ApiException catch (e) {
-      // Age ratings may not exist for all offers
       if (e.statusCode == 404) return null;
       rethrow;
     }
   }
 
-  /// Fetches giveaway history for an offer
-  /// Returns list of giveaways sorted by start date (most recent first)
+  /// Fetches giveaway history for an offer, sorted most recent first.
   Future<List<Giveaway>> getOfferGiveaways(String offerId) async {
     try {
-      final data = await _get('/offers/$offerId/giveaways') as List<dynamic>;
+      final data = await _getData('/offers/$offerId/giveaways');
+      if (data is! List<dynamic>) return [];
       final giveaways = data
-          .map((e) => Giveaway.fromJson(e as Map<String, dynamic>))
+          .whereType<Map<String, dynamic>>()
+          .map(Giveaway.fromJson)
           .toList();
-
-      // Sort by start date, most recent first
       giveaways.sort((a, b) => b.startDate.compareTo(a.startDate));
-
       return giveaways;
     } on ApiException catch (e) {
-      // No giveaways means game was never free
       if (e.statusCode == 404) return [];
       rethrow;
     }
   }
 
-  /// Fetches asset information (download sizes, platforms) for an offer
-  /// Returns list of assets for different platforms
+  /// Fetches asset information (download sizes, platforms) for an offer.
   Future<List<OfferAsset>> getOfferAssets(String offerId) async {
     try {
-      final data = await _get('/offers/$offerId/assets') as List<dynamic>;
+      final data = await _getData('/offers/$offerId/assets');
+      if (data is! List<dynamic>) return [];
       return data
-          .map((e) => OfferAsset.fromJson(e as Map<String, dynamic>))
+          .whereType<Map<String, dynamic>>()
+          .map(OfferAsset.fromJson)
           .toList();
     } on ApiException catch (e) {
-      // No assets available
       if (e.statusCode == 404) return [];
       rethrow;
     }
   }
 
-  /// Fetches an item's details
+  /// Fetches contents and pricing of a bundle offer.
+  Future<OfferBundle?> getOfferBundle(String offerId, {String? country}) async {
+    try {
+      final queryParams = <String, String>{
+        if (country != null && country.isNotEmpty) 'country': country,
+      };
+      final data = await _getData(
+        '/offers/$offerId/bundle',
+        queryParams: queryParams,
+      );
+      if (data is! Map<String, dynamic>) return null;
+      return OfferBundle.fromJson(data);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// Fetches bundle offers that include [offerId].
+  Future<List<Offer>> getOfferInBundle(
+    String offerId, {
+    String? country,
+  }) async {
+    try {
+      final queryParams = <String, String>{
+        if (country != null && country.isNotEmpty) 'country': country,
+      };
+      final data = await _getData(
+        '/offers/$offerId/in-bundle',
+        queryParams: queryParams,
+      );
+      if (data is! List<dynamic>) return [];
+      return data
+          .whereType<Map<String, dynamic>>()
+          .map(Offer.fromJson)
+          .toList();
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return [];
+      rethrow;
+    }
+  }
+
+  /// Fetches the base game offer for a sandbox/namespace.
+  ///
+  /// Returns `null` on 404 or when the API falls back to an executable item
+  /// (`meta.isItem == true` or `data.isItem == true`).
+  Future<Offer?> getBaseGameBySandbox(
+    String namespace, {
+    String? country,
+  }) async {
+    try {
+      final queryParams = <String, String>{
+        if (country != null && country.isNotEmpty) 'country': country,
+      };
+      final envelope = await _getEnvelope(
+        '/sandboxes/$namespace/base-game',
+        queryParams: queryParams,
+      );
+      final meta = envelope['meta'];
+      if (meta is Map<String, dynamic> && meta['isItem'] == true) {
+        return null;
+      }
+      final data = envelope['data'];
+      if (data is! Map<String, dynamic>) return null;
+      if (data['isItem'] == true) {
+        return null;
+      }
+      return Offer.fromJson(data);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  // ============================================
+  // Catalog & Item Endpoints
+  // ============================================
+
+  /// Fetches an item's details.
   Future<Item> getItem(String catalogItemId) async {
-    final data = await _get('/items/$catalogItemId') as Map<String, dynamic>;
+    final data =
+        await _getData('/items/$catalogItemId') as Map<String, dynamic>;
     return Item.fromJson(data);
   }
 
-  /// Bulk-fetches item metadata for up to 100 catalog item IDs per call.
-  /// Larger inputs are transparently split into 100-item batches.
-  ///
-  /// Returns a map keyed by catalog item ID. Items whose metadata couldn't
-  /// be resolved are simply absent from the map.
-  Future<Map<String, Item>> bulkGetItems(
-    Iterable<String> catalogItemIds,
-  ) async {
-    final ids = catalogItemIds
-        .where((id) => id.isNotEmpty)
-        .toSet()
-        .toList(growable: false);
-    if (ids.isEmpty) return const {};
-
-    final result = <String, Item>{};
-    const batchSize = 100;
-    for (var start = 0; start < ids.length; start += batchSize) {
-      final end = (start + batchSize).clamp(0, ids.length);
-      final batch = ids.sublist(start, end);
-      try {
-        final data = await _post('/items/bulk', {'items': batch});
-        if (data is List) {
-          for (final raw in data) {
-            if (raw is! Map<String, dynamic>) continue;
-            final item = Item.fromJson(raw);
-            if (item.id.isNotEmpty) result[item.id] = item;
-          }
-        }
-      } on ApiException {
-        // Best-effort batch — don't abort the whole sync on a 5xx blip.
-        continue;
-      }
-    }
-    return result;
-  }
-
-  /// Fetches the offer associated with an item
+  /// Fetches the offer associated with an item.
   Future<Offer?> getItemOffer(String itemId) async {
     try {
-      final data = await _get('/items/$itemId/offer') as Map<String, dynamic>;
+      final data = await _getData('/items/$itemId/offer');
+      if (data is! Map<String, dynamic>) return null;
       return Offer.fromJson(data);
     } on ApiException catch (e) {
       if (e.statusCode == 404) return null;
@@ -450,11 +851,6 @@ class ApiService {
   }
 
   /// Resolves the store offer associated with each catalog item ID.
-  ///
-  /// Returns a map of `catalogItemId -> Offer?` (null when no associated
-  /// offer was found). If the deployed API does not support the bulk route
-  /// yet, this falls back to the legacy single-item endpoint without logging
-  /// a batch error for every item.
   Future<Map<String, Offer?>> bulkGetItemOffers(
     Iterable<String> catalogItemIds, {
     int concurrency = 8,
@@ -473,7 +869,7 @@ class ApiService {
       final batch = ids.sublist(start, end);
       if (_bulkItemOffersSupported) {
         try {
-          final data = await _post('/items/bulk/offers', {'items': batch});
+          final data = await _postData('/items/bulk/offers', {'items': batch});
           if (data is Map<String, dynamic>) {
             for (final id in batch) {
               final raw = data[id];
@@ -537,271 +933,36 @@ class ApiService {
     return result;
   }
 
-  /// Searches for offers with various filters
-  ///
-  /// [request] - Search parameters including title, filters, pagination, etc.
-  /// [country] - Country code for price localization (defaults to "US")
-  Future<SearchResponse> search(
-    SearchRequest request, {
-    String country = 'US',
-  }) async {
-    final data =
-        await _post(
-              '/search/v2/search',
-              request.toJson(),
-              queryParams: {'country': country},
-            )
-            as Map<String, dynamic>;
-    return SearchResponse.fromJson(data);
-  }
-
-  /// Fetches list of available country codes
+  /// Fetches list of available country codes.
   Future<List<String>> getCountries() async {
-    final data = await _get('/countries') as List<dynamic>;
-    return data.cast<String>();
+    final data = await _getData('/countries');
+    if (data is! List<dynamic>) return [];
+    return data.whereType<String>().toList();
   }
 
-  /// Fetches homepage statistics
-  Future<HomepageStats> getHomepageStats({String country = 'US'}) async {
-    final data =
-        await _get('/stats/homepage?country=$country') as Map<String, dynamic>;
-    return HomepageStats.fromJson(data);
-  }
-
-  /// Fetches free games statistics
-  Future<FreeGamesStats> getFreeGamesStats({String country = 'US'}) async {
-    final data =
-        await _get('/free-games/stats?country=$country')
-            as Map<String, dynamic>;
-    return FreeGamesStats.fromJson(data);
-  }
-
-  /// Fetches region information for a country
+  /// Fetches region information for a country.
   Future<Region> getRegion(String countryCode) async {
     final data =
-        await _get('/region?country=$countryCode') as Map<String, dynamic>;
-    final regionData = data['region'] as Map<String, dynamic>;
+        await _getData('/region', queryParams: {'country': countryCode})
+            as Map<String, dynamic>;
+    final regionData = data['region'] as Map<String, dynamic>? ?? data;
     return Region.fromJson(regionData);
   }
 
-  // ============================================
-  // Push Notification Endpoints
-  // ============================================
-
-  /// Gets the VAPID public key for web push
-  Future<String> getVapidPublicKey() async {
-    final data = await _get('/push/vapid-public-key') as Map<String, dynamic>;
-    return data['publicKey'] as String;
+  /// Fetches all available tags/labels for games.
+  Future<List<Map<String, dynamic>>> getTags({String? group}) async {
+    final queryParams = <String, String>{
+      if (group != null && group.isNotEmpty) 'group': group,
+    };
+    final data = await _getData('/tags', queryParams: queryParams);
+    if (data is! List<dynamic>) return [];
+    return data.whereType<Map<String, dynamic>>().toList();
   }
 
-  /// Subscribes to push notifications
-  /// Returns subscription ID and message
-  Future<PushSubscribeResponse> subscribeToPush({
-    required String apiKey,
-    required String endpoint,
-    required String p256dh,
-    required String auth,
-  }) async {
-    final data =
-        await _post('/push/subscribe', {
-              'endpoint': endpoint,
-              'keys': {'p256dh': p256dh, 'auth': auth},
-            }, apiKey: apiKey)
-            as Map<String, dynamic>;
-    return PushSubscribeResponse.fromJson(data);
-  }
-
-  /// Gets current subscription status
-  Future<PushSubscriptionStatus> getPushSubscriptionStatus({
-    required String apiKey,
-  }) async {
-    final data =
-        await _get('/push/subscribe', apiKey: apiKey) as Map<String, dynamic>;
-    return PushSubscriptionStatus.fromJson(data);
-  }
-
-  /// Unsubscribes from push notifications
-  Future<void> unsubscribeFromPush({
-    required String apiKey,
-    required String subscriptionId,
-  }) async {
-    await _delete('/push/unsubscribe/$subscriptionId', apiKey: apiKey);
-  }
-
-  /// Subscribes to specific topics
-  Future<PushTopicResponse> subscribeToTopics({
-    required String apiKey,
-    required String subscriptionId,
-    required List<String> topics,
-  }) async {
-    final data =
-        await _post('/push/topics/subscribe', {
-              'subscriptionId': subscriptionId,
-              'topics': topics,
-            }, apiKey: apiKey)
-            as Map<String, dynamic>;
-    return PushTopicResponse.fromJson(data);
-  }
-
-  /// Unsubscribes from specific topics
-  Future<PushTopicResponse> unsubscribeFromTopics({
-    required String apiKey,
-    required String subscriptionId,
-    required List<String> topics,
-  }) async {
-    final data =
-        await _post('/push/topics/unsubscribe', {
-              'subscriptionId': subscriptionId,
-              'topics': topics,
-            }, apiKey: apiKey)
-            as Map<String, dynamic>;
-    return PushTopicResponse.fromJson(data);
-  }
-
-  /// Gets all subscriptions for the current user
-  Future<List<PushSubscriptionInfo>> getPushSubscriptions({
-    required String apiKey,
-  }) async {
-    final data =
-        await _get('/push/subscriptions', apiKey: apiKey)
-            as Map<String, dynamic>;
-    final subscriptions = data['subscriptions'] as List<dynamic>;
-    return subscriptions
-        .map((e) => PushSubscriptionInfo.fromJson(e as Map<String, dynamic>))
-        .toList();
-  }
-
-  /// Fetches all available tags/labels for games
-  Future<List<Map<String, dynamic>>> getTags() async {
-    final data = await _get('/tags') as List<dynamic>;
-    return data.cast<Map<String, dynamic>>();
-  }
-
-  /// Fetches genres with their top offers
-  Future<List<GenreWithOffers>> getGenres() async {
-    final data = await _get('/offers/genres') as List<dynamic>;
-    return data
-        .map((e) => GenreWithOffers.fromJson(e as Map<String, dynamic>))
-        .toList();
-  }
-
-  /// Fetches price history for an offer in a specific region
-  ///
-  /// [offerId] - The offer ID to fetch price history for
-  /// [region] - The region code (e.g., "EURO", "US")
-  /// [since] - Optional start date for price history
-  Future<List<PriceHistoryEntry>> getOfferPriceHistory(
-    String offerId,
-    String region, {
-    DateTime? since,
-  }) async {
-    try {
-      var endpoint = '/offers/$offerId/price-history?region=$region';
-      if (since != null) {
-        endpoint += '&since=${since.toIso8601String()}';
-      }
-      final data = await _get(endpoint);
-
-      // Handle both array response and empty object response
-      if (data is List) {
-        return data
-            .map((e) => PriceHistoryEntry.fromJson(e as Map<String, dynamic>))
-            .toList();
-      } else if (data is Map) {
-        // Empty response or error - return empty list
-        return [];
-      }
-
-      return [];
-    } on ApiException catch (e) {
-      // Price history may not exist for all offers
-      if (e.statusCode == 404) return [];
-      rethrow;
-    }
-  }
-
-  /// Disposes the HTTP client
+  /// Disposes the HTTP client if owned by this service.
   void dispose() {
-    _client.close();
-  }
-}
-
-// Push notification response models
-
-class PushSubscribeResponse {
-  final String id;
-  final String message;
-
-  PushSubscribeResponse({required this.id, required this.message});
-
-  factory PushSubscribeResponse.fromJson(Map<String, dynamic> json) {
-    return PushSubscribeResponse(
-      id: json['id'] as String,
-      message: json['message'] as String,
-    );
-  }
-}
-
-class PushSubscriptionStatus {
-  final bool isSubscribed;
-  final int subscriptionCount;
-  final List<PushSubscriptionInfo> subscriptions;
-
-  PushSubscriptionStatus({
-    required this.isSubscribed,
-    required this.subscriptionCount,
-    required this.subscriptions,
-  });
-
-  factory PushSubscriptionStatus.fromJson(Map<String, dynamic> json) {
-    final subscriptions = json['subscriptions'] as List<dynamic>? ?? [];
-    return PushSubscriptionStatus(
-      isSubscribed: json['isSubscribed'] as bool? ?? false,
-      subscriptionCount: json['subscriptionCount'] as int? ?? 0,
-      subscriptions: subscriptions
-          .map((e) => PushSubscriptionInfo.fromJson(e as Map<String, dynamic>))
-          .toList(),
-    );
-  }
-}
-
-class PushSubscriptionInfo {
-  final String id;
-  final String endpoint;
-  final List<String> topics;
-  final DateTime createdAt;
-
-  PushSubscriptionInfo({
-    required this.id,
-    required this.endpoint,
-    required this.topics,
-    required this.createdAt,
-  });
-
-  factory PushSubscriptionInfo.fromJson(Map<String, dynamic> json) {
-    final topics = json['topics'] as List<dynamic>? ?? [];
-    return PushSubscriptionInfo(
-      id: json['id'] as String? ?? json['_id'] as String,
-      endpoint: json['endpoint'] as String,
-      topics: topics.cast<String>(),
-      createdAt: json['createdAt'] != null
-          ? DateTime.parse(json['createdAt'] as String)
-          : DateTime.now(),
-    );
-  }
-}
-
-class PushTopicResponse {
-  final String message;
-  final List<String> topics;
-
-  PushTopicResponse({required this.message, required this.topics});
-
-  factory PushTopicResponse.fromJson(Map<String, dynamic> json) {
-    final topics = json['topics'] as List<dynamic>? ?? [];
-    return PushTopicResponse(
-      message: json['message'] as String,
-      topics: topics.cast<String>(),
-    );
+    if (_ownsClient) {
+      _client.close();
+    }
   }
 }

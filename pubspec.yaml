@@ -1,7 +1,7 @@
 name: egdata_flutter
-description: "EGData Client - Epic Games library companion"
+description: "egdata.app - Epic Games Store database and price tracker for mobile"
 publish_to: "none"
-version: 1.2.1+11
+version: 1.4.0+12
 environment:
   sdk: ^3.10.4
 
@@ -9,20 +9,10 @@ dependencies:
   flutter:
     sdk: flutter
   http: ^1.2.0
-  http_parser: ^4.0.2
-  web_socket_channel: ^3.0.1
-  uuid: ^4.5.1
   shared_preferences: ^2.3.0
   path_provider: ^2.1.0
   path: ^1.9.0
   intl: ^0.20.2
-  file_picker: ^10.3.8
-  tray_manager: ^0.5.2
-  window_manager: ^0.5.1
-  desktop_multi_window: ^0.2.1
-  launch_at_startup: ^0.5.1
-  windows_single_instance: ^1.1.0
-  table_calendar: ^3.1.2
   flutter_local_notifications: ^19.0.0
   url_launcher: ^6.3.2
   isar_community: ^3.3.0
@@ -39,79 +29,41 @@ dependencies:
   firebase_performance: ^0.11.0+5
   firebase_app_check: ^0.4.0+5
   flutter_dotenv: ^6.0.0
-  shimmer: ^3.0.0
   iconsax_plus: ^1.0.0
   home_widget: ^0.8.1
-  flutter_markdown_plus: ^1.0.7
-  win32: ^5.5.0
-  ffi: ^2.1.0
   json_annotation: ^4.9.0
-  webview_flutter: ^4.13.1
-  desktop_webview_window: ^0.2.3
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  msix: ^3.16.12
   flutter_launcher_icons: ^0.14.4
   isar_community_generator: ^3.3.0
   build_runner: ^2.4.0
-  inno_bundle: ^0.11.2
   mockito: ^5.4.0
   json_serializable: ^6.11.2
 
 flutter_launcher_icons:
-  windows:
-    generate: true
-    image_path: assets/logo.png
-    icon_size: 256
   android: true
   ios: true
   image_path: assets/logo.png
-  adaptive_icon_background: "#0A0A0A"
+  adaptive_icon_background: "#13151B"
   adaptive_icon_foreground: assets/logo.png
 
 flutter:
   uses-material-design: true
   assets:
     - assets/logo.png
-    - assets/tray_icon.png
-    - assets/tray_icon.ico
   fonts:
-    - family: Inter
+    - family: PlusJakartaSans
       fonts:
-        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/PlusJakartaSans-VariableFont_wght.ttf
+    - family: Sora
+      fonts:
+        - asset: assets/fonts/Sora-VariableFont_wght.ttf
     - family: JetBrainsMono
       fonts:
         - asset: assets/fonts/JetBrainsMono-Regular.ttf
-
-msix_config:
-  display_name: egdata.app
-  publisher_display_name: Ignacio Aldama Vicente
-  identity_name: IgnacioAldamaVicente.egdata.app
-  publisher: CN=D9F4560B-64F8-46C1-AB63-C46F5454F331
-  msix_version: 1.2.1.0
-  capabilities: internetClient
-  languages: en-us
-  store: true
-  logo_path: assets/logo.png
-  icons_background_color: "#121212"
-
-inno_bundle:
-  id: ab497711-5d34-47ed-8d75-b0b70e1c7cd6
-  name: egdata.app
-  version: 1.2.1
-  publisher: Ignacio Aldama Vicente
-  languages:
-    - english
-    - french
-    - german
-    - spanish
-    - portuguese
-    - italian
-    - dutch
-    - polish
-    - russian
-    - japanese
-    - turkish
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
