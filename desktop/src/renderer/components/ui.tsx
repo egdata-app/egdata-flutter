@@ -1,9 +1,17 @@
 import type { ReactNode } from 'react'
-import { Button, type ButtonProps } from 'react-aria-components'
+import { type ButtonProps } from 'react-aria-components'
 
 import { Icon, type IconName } from './icons'
+import { Button } from './ui/button'
 import type { ResultSummary } from '../lib/desktop-api'
 import { formatDate } from '../lib/format'
+import { cn } from '../lib/utils'
+
+const toneVariantMap = {
+  primary: 'default',
+  quiet: 'outline',
+  danger: 'destructive',
+} as const
 
 export function ActionButton({
   children,
@@ -18,7 +26,11 @@ export function ActionButton({
   className?: string
 }) {
   return (
-    <Button className={`action-button action-${tone} ${className}`} {...props}>
+    <Button
+      variant={toneVariantMap[tone]}
+      className={cn('action-button', `action-${tone}`, className)}
+      {...props}
+    >
       {icon ? <Icon name={icon} className="size-4" /> : null}
       {children}
     </Button>
@@ -53,15 +65,26 @@ export function StatePanel({
   message,
   action,
   loading = false,
+  icon = 'files',
 }: {
   title: string
   message: string
   action?: ReactNode
   loading?: boolean
+  icon?: IconName
 }) {
   return (
     <section className="state-panel" aria-live="polite" aria-busy={loading}>
-      <span className={loading ? 'state-orbit animate-spin' : 'state-orbit'} aria-hidden="true" />
+      <span
+        className={loading ? 'state-orbit state-orbit-loading' : 'state-orbit'}
+        aria-hidden="true"
+      >
+        {loading ? (
+          <span className="state-spinner animate-spin" />
+        ) : (
+          <Icon name={icon} className="size-5 text-muted-foreground" />
+        )}
+      </span>
       <div>
         <h2>{title}</h2>
         <p>{message}</p>

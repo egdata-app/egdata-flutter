@@ -190,7 +190,7 @@ export function LibraryToolsPage() {
   return (
     <div className="page-stack library-tools-page">
       <PageHeading
-        eyebrow="WINDOWS / LIBRARY"
+        eyebrow="Windows tools"
         title="Library tools"
         description="Move registered games or recover installations found on local Windows drives. Epic Games Launcher must be closed before changes are made."
         actions={
@@ -527,7 +527,7 @@ export function LibraryToolsPage() {
                     aria-label={`Select ${candidate.displayName} for recovery`}
                   >
                     <span className="checkbox-box" aria-hidden="true">
-                      {selected ? '✓' : ''}
+                      {selected ? <Icon name="check" className="size-3" /> : null}
                     </span>
                   </Checkbox>
                   <div>

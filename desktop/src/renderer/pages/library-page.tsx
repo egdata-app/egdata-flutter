@@ -51,7 +51,21 @@ const initialSelections = (): Pick<LibraryQueryRequest, FacetKey> => ({
   subscriptionIds: [],
 })
 
-function Artwork({ item, compact = false }: { item: LibraryCard; compact?: boolean }) {
+function statusPillLabel(item: LibraryCard): string {
+  if (item.installed && item.epicOwned) return 'Installed'
+  if (item.installed) return 'Local'
+  return 'Epic'
+}
+
+function Artwork({
+  item,
+  compact = false,
+  showSourcePill = false,
+}: {
+  item: LibraryCard
+  compact?: boolean
+  showSourcePill?: boolean
+}) {
   const [failed, setFailed] = useState(false)
   return (
     <span className={compact ? 'library-artwork library-artwork-compact' : 'library-artwork'}>
@@ -62,6 +76,16 @@ function Artwork({ item, compact = false }: { item: LibraryCard; compact?: boole
           <EgdataAppIcon className="library-fallback-icon" />
         </span>
       )}
+      {!compact ? <span className="library-artwork-scrim" aria-hidden="true" /> : null}
+      {showSourcePill && !compact ? (
+        <span
+          className={
+            item.installed ? 'library-card-pill library-card-pill-installed' : 'library-card-pill'
+          }
+        >
+          {statusPillLabel(item)}
+        </span>
+      ) : null}
       {item.addOnCount > 0 ? (
         <span className="library-addon-badge">
           {item.addOnCount} add-on{item.addOnCount === 1 ? '' : 's'}
@@ -80,10 +104,10 @@ function sourceLabel(item: LibraryCard): string {
 function LibraryCardButton({ item, onOpen }: { item: LibraryCard; onOpen: () => void }) {
   return (
     <Button className="library-card" onPress={onOpen} aria-label={`Open ${item.title} details`}>
-      <Artwork item={item} />
+      <Artwork item={item} showSourcePill />
       <span className="library-card-copy">
         <strong>{item.title}</strong>
-        <small>{sourceLabel(item)}</small>
+        <small>{item.developer || sourceLabel(item)}</small>
       </span>
     </Button>
   )
@@ -487,7 +511,7 @@ export function LibraryPage() {
     <div className="library-page">
       <header className="library-heading">
         <div>
-          <p className="eyebrow">OWNED + DISCOVERED</p>
+          <p className="eyebrow">Owned &amp; discovered</p>
           <h1>Library</h1>
           <p>{currentStatus.total} games across Epic ownership and this device.</p>
         </div>

@@ -37,15 +37,15 @@ export async function createMainWindow({
     minHeight: MINIMUM_HEIGHT,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: '#090b10',
+    backgroundColor: '#13151b',
     title: 'egdata.app',
     icon: iconPath,
     titleBarStyle: 'hidden',
     ...(process.platform !== 'darwin'
       ? {
           titleBarOverlay: {
-            color: '#0b0c0e',
-            symbolColor: '#c7c7c7',
+            color: '#181a21',
+            symbolColor: '#98a0ae',
             height: 32,
           },
         }

@@ -13,12 +13,19 @@ const links = [
     'Release notes',
     'What changed in this version',
     'https://github.com/egdata-app/egdata-flutter/releases',
+    'files',
   ],
-  ['Privacy policy', 'How contribution and account data are handled', 'https://egdata.app/privacy'],
+  [
+    'Privacy policy',
+    'How contribution and account data are handled',
+    'https://egdata.app/privacy',
+    'shield',
+  ],
   [
     'Open-source licenses',
     'Libraries that make egdata.app possible',
     'https://egdata.app/licenses',
+    'info',
   ],
 ] as const
 
@@ -81,14 +88,14 @@ export function AboutPage() {
   return (
     <div className="page-stack about-page">
       <PageHeading
-        eyebrow="APPLICATION / IDENTITY"
+        eyebrow="Application"
         title="About egdata.app"
         description="A focused desktop tool for preserving Epic game build history."
       />
       <section className="about-hero">
         <EgdataAppIcon className="about-app-icon" />
         <div>
-          <p className="eyebrow">egdata.app DESKTOP</p>
+          <p className="eyebrow">egdata.app Desktop</p>
           <h2>Manifest Contributor</h2>
           <p>
             Version {app.data!.version} · {app.data!.platform}
@@ -217,13 +224,15 @@ export function AboutPage() {
       </ModalOverlay>
 
       <section className="about-links" aria-label="Product information">
-        {links.map(([title, description, url], index) => (
+        {links.map(([title, description, url, icon]) => (
           <Button
             className="about-link"
             key={url}
             onPress={() => void getDesktopApi().app.openExternal(url)}
           >
-            <span>0{index + 1}</span>
+            <span className="about-link-icon" aria-hidden="true">
+              <Icon name={icon} className="size-4" />
+            </span>
             <div>
               <strong>{title}</strong>
               <small>{description}</small>

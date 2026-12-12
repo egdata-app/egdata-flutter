@@ -92,7 +92,7 @@ export function SettingsPage() {
   return (
     <div className="page-stack settings-page">
       <PageHeading
-        eyebrow="APPLICATION / CONTROL"
+        eyebrow="Preferences"
         title="Settings"
         description="Manage contribution consent, startup behavior, Windows library discovery, updates, and local diagnostics."
       />
@@ -105,7 +105,9 @@ export function SettingsPage() {
 
       <section className="settings-section" aria-labelledby="contribution-settings">
         <header>
-          <span>01</span>
+          <span className="settings-icon-tile" aria-hidden="true">
+            <Icon name="shield" className="size-4" />
+          </span>
           <div>
             <h2 id="contribution-settings">Contribution & privacy</h2>
             <p>The renderer never reads files or credentials directly.</p>
@@ -127,7 +129,9 @@ export function SettingsPage() {
 
       <section className="settings-section" aria-labelledby="automatic-upload-settings">
         <header>
-          <span>02</span>
+          <span className="settings-icon-tile" aria-hidden="true">
+            <Icon name="upload" className="size-4" />
+          </span>
           <div>
             <h2 id="automatic-upload-settings">Automatic uploads</h2>
             <p>Low-impact scheduled contribution while egdata.app is running in the tray.</p>
@@ -157,7 +161,9 @@ export function SettingsPage() {
 
       <section className="settings-section" aria-labelledby="library-settings">
         <header>
-          <span>03</span>
+          <span className="settings-icon-tile" aria-hidden="true">
+            <Icon name="drive" className="size-4" />
+          </span>
           <div>
             <h2 id="library-settings">Windows library discovery</h2>
             <p>Recovery candidates always require review and confirmation.</p>
@@ -173,7 +179,9 @@ export function SettingsPage() {
 
       <section className="settings-section" aria-labelledby="startup-settings">
         <header>
-          <span>04</span>
+          <span className="settings-icon-tile" aria-hidden="true">
+            <Icon name="play" className="size-4" />
+          </span>
           <div>
             <h2 id="startup-settings">Startup</h2>
             <p>Keep background discovery and sync services available after sign-in.</p>
@@ -194,7 +202,9 @@ export function SettingsPage() {
 
       <section className="settings-section" aria-labelledby="update-settings">
         <header>
-          <span>05</span>
+          <span className="settings-icon-tile" aria-hidden="true">
+            <Icon name="refresh" className="size-4" />
+          </span>
           <div>
             <h2 id="update-settings">Updates</h2>
             <p>Update installation is never started while manifest work is active.</p>
@@ -220,7 +230,9 @@ export function SettingsPage() {
 
       <section className="settings-section" aria-labelledby="diagnostic-settings">
         <header>
-          <span>06</span>
+          <span className="settings-icon-tile" aria-hidden="true">
+            <Icon name="folder" className="size-4" />
+          </span>
           <div>
             <h2 id="diagnostic-settings">Diagnostics</h2>
             <p>Logs exclude tokens, authorization codes, cookies, and signed URLs.</p>
@@ -263,7 +275,9 @@ export function SettingsPage() {
 
       <section className="settings-section danger-section" aria-labelledby="session-settings">
         <header>
-          <span>07</span>
+          <span className="settings-icon-tile settings-icon-tile-danger" aria-hidden="true">
+            <Icon name="cancel" className="size-4" />
+          </span>
           <div>
             <h2 id="session-settings">Epic session</h2>
             <p>Remove encrypted tokens and Epic authentication cookies from this device.</p>
@@ -389,7 +403,7 @@ function SettingSwitch({
       isDisabled={isDisabled}
       onChange={onChange}
     >
-      <span className="inline-flex gap-2 justify-center items-center">
+      <span className="setting-switch-copy">
         <strong>{label}</strong>
         <small>{description}</small>
       </span>

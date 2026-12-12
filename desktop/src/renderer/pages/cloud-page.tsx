@@ -111,7 +111,7 @@ export function CloudPage() {
     return (
       <div className="page-stack cloud-signed-out">
         <PageHeading
-          eyebrow="SOURCE 02 / EPIC CLOUD"
+          eyebrow="Epic Cloud"
           title="Cloud manifests"
           description="Contribute builds for games that are not installed on this device."
         />
@@ -122,7 +122,7 @@ export function CloudPage() {
             <b />
           </div>
           <div className="connect-copy">
-            <p className="eyebrow">OPTIONAL ACCOUNT CONNECTION</p>
+            <p className="eyebrow">Optional account connection</p>
             <h2>
               Your library is the index.
               <br />
@@ -159,17 +159,23 @@ export function CloudPage() {
         </section>
         <section className="trust-line" aria-label="Connection privacy">
           <div>
-            <span>01</span>
+            <span className="trust-icon-tile" aria-hidden="true">
+              <Icon name="archive" className="size-4" />
+            </span>
             <strong>Scoped</strong>
             <p>Library and manifest access only</p>
           </div>
           <div>
-            <span>02</span>
+            <span className="trust-icon-tile" aria-hidden="true">
+              <Icon name="shield" className="size-4" />
+            </span>
             <strong>Encrypted</strong>
             <p>Session stored by the operating system</p>
           </div>
           <div>
-            <span>03</span>
+            <span className="trust-icon-tile" aria-hidden="true">
+              <Icon name="refresh" className="size-4" />
+            </span>
             <strong>Revocable</strong>
             <p>Clear the session at any time</p>
           </div>
@@ -223,7 +229,7 @@ export function CloudPage() {
   return (
     <div className="page-stack">
       <PageHeading
-        eyebrow="SOURCE 02 / EPIC CLOUD"
+        eyebrow="Epic Cloud"
         title="Cloud sync"
         description={`${auth.data.displayName ?? 'Epic account'} connected · ${snapshot.libraryCount} applications in your sync list`}
         actions={

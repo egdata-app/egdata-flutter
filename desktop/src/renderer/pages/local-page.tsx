@@ -88,7 +88,7 @@ export function LocalPage() {
   return (
     <div className="page-stack local-page">
       <PageHeading
-        eyebrow="SOURCE 01 / THIS DEVICE"
+        eyebrow="Local device"
         title="Local manifests"
         description="Review grouped launcher records. Add-ons stay individually selectable and are always included in Upload all."
         actions={
@@ -190,7 +190,11 @@ export function LocalPage() {
               aria-label="Select all uploadable manifests"
             >
               <span className="checkbox-box" aria-hidden="true">
-                {selection.length > 0 ? (allSelected ? '✓' : '−') : ''}
+                {allSelected ? (
+                  <Icon name="check" className="size-3" />
+                ) : selection.length > 0 ? (
+                  '−'
+                ) : null}
               </span>
             </Checkbox>
             <div>
@@ -282,7 +286,7 @@ function ManifestRow({
         aria-label={`Select ${item.displayName}`}
       >
         <span className="checkbox-box" aria-hidden="true">
-          {selected ? '✓' : ''}
+          {selected ? <Icon name="check" className="size-3" /> : null}
         </span>
       </Checkbox>
       <span className={`kind-marker kind-${item.kind}`}>
@@ -295,7 +299,11 @@ function ManifestRow({
         </small>
       </span>
       <span className="manifest-kind">{item.kind === 'base' ? 'BASE' : 'ADD-ON'}</span>
-      <span className="manifest-version">{item.version ?? 'Version unknown'}</span>
+      <span
+        className={item.version ? 'manifest-version' : 'manifest-version manifest-version-muted'}
+      >
+        {item.version ?? '—'}
+      </span>
       <span className={`readiness ${unavailable ? 'readiness-bad' : ''}`}>
         <i />
         {unavailable ? (item.issue?.message ?? 'Binary missing') : 'Ready'}

@@ -65,12 +65,12 @@ export function OnboardingPage() {
         <EgdataAppIcon className="brand-icon" />
         <span>
           <strong>egdata.app</strong>
-          <small>CONTRIBUTOR</small>
+          <small>Desktop</small>
         </span>
       </header>
 
       <section className="onboarding-copy">
-        <p className="eyebrow">A SMALL FILE. A BETTER CATALOG.</p>
+        <p className="eyebrow">A small file. A better catalog.</p>
         <h1>
           Contribute what Epic
           <br />
@@ -84,8 +84,9 @@ export function OnboardingPage() {
 
       <section className="onboarding-modes" aria-label="Contribution modes">
         <article>
-          <span className="mode-number">01</span>
-          <Icon name="archive" className="size-6" />
+          <span className="mode-icon-tile" aria-hidden="true">
+            <Icon name="archive" className="size-5" />
+          </span>
           <h2>Local source</h2>
           <p>
             Reads Epic Launcher <code>.item</code> records and their matching binary manifests from
@@ -93,8 +94,9 @@ export function OnboardingPage() {
           </p>
         </article>
         <article>
-          <span className="mode-number">02</span>
-          <Icon name="cloud" className="size-6" />
+          <span className="mode-icon-tile" aria-hidden="true">
+            <Icon name="cloud" className="size-5" />
+          </span>
           <h2>Cloud source</h2>
           <p>
             Optionally connect Epic to find manifests for your complete library. Credentials never
@@ -102,8 +104,9 @@ export function OnboardingPage() {
           </p>
         </article>
         <article>
-          <span className="mode-number">03</span>
-          <Icon name="shield" className="size-6" />
+          <span className="mode-icon-tile" aria-hidden="true">
+            <Icon name="shield" className="size-5" />
+          </span>
           <h2>You decide</h2>
           <p>
             Review discoveries before upload. Only manifest metadata and binary manifest files are
@@ -124,7 +127,7 @@ export function OnboardingPage() {
           className="consent-check"
         >
           <span className="checkbox-box" aria-hidden="true">
-            {consent ? '✓' : ''}
+            {consent ? <Icon name="check" className="size-3" /> : null}
           </span>
           <span>
             I understand and allow manifest contributions. This can be changed in Settings.

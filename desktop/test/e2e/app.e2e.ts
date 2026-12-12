@@ -126,10 +126,15 @@ test('navigates through the focused desktop surfaces', async () => {
     .evaluate((element) => getComputedStyle(element).overflowY)
   expect(localPageOverflow).toBe('hidden')
 
-  await page.getByRole('link', { name: '02 Cloud Epic library' }).click()
+  await expect(page.getByRole('link', { name: /Library tools/i })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /^Library\b/i })).toHaveCount(0)
+
+  await page.getByRole('link', { name: 'Cloud', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Cloud manifests' })).toBeVisible()
 
-  await page.getByRole('link', { name: '03 Library tools Move & recover' }).click()
+  await page.evaluate(() => {
+    window.location.hash = '#/library-tools'
+  })
   await expect(page.getByRole('heading', { name: 'Library tools' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Launcher installations' })).toBeVisible()
 
@@ -306,7 +311,9 @@ test('navigates through the focused desktop surfaces', async () => {
     ipcMain.handle('library:refresh', () => ({ status, warnings: [] }))
   })
 
-  await page.getByRole('link', { name: '04 Library Owned & installed' }).click()
+  await page.evaluate(() => {
+    window.location.hash = '#/library'
+  })
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute(
     'aria-pressed',

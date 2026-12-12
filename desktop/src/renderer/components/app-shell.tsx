@@ -8,8 +8,6 @@ import { Icon } from './icons'
 const taskLinks = [
   { to: '/contributions/local', label: 'Local', detail: 'On this device', icon: 'archive' },
   { to: '/contributions/cloud', label: 'Cloud', detail: 'Epic library', icon: 'cloud' },
-  { to: '/library-tools', label: 'Library tools', detail: 'Move & recover', icon: 'folder' },
-  { to: '/library', label: 'Library', detail: 'Owned & installed', icon: 'files' },
 ] as const
 
 const utilityLinks = [
@@ -19,7 +17,6 @@ const utilityLinks = [
 
 export function RootLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
-  const isAboutPage = pathname === '/about'
 
   useEffect(() => subscribeToDesktopEvents(), [])
 
@@ -39,7 +36,7 @@ export function RootLayout() {
       <div className="window-titlebar" aria-hidden="true" />
       <div className="window-content">
         <div className="app-frame">
-          <aside className="source-rail">
+          <header className="top-nav">
             <Link
               to="/contributions/local"
               className="brand app-interactive"
@@ -48,29 +45,20 @@ export function RootLayout() {
               <EgdataAppIcon className="brand-icon" />
               <span className="brand-copy">
                 <strong>egdata.app</strong>
-                <small>CONTRIBUTOR</small>
+                <small>Desktop</small>
               </span>
             </Link>
 
-            <div className="rail-context">
-              <span>Workspace</span>
-              <i />
-            </div>
-
             <nav aria-label="Contribution sources" className="task-nav">
-              {taskLinks.map((item, index) => (
+              {taskLinks.map((item) => (
                 <Link
                   key={item.to}
                   to={item.to}
                   className="task-link app-interactive"
                   activeProps={{ className: 'task-link task-link-active app-interactive' }}
                 >
-                  <span className="task-index">0{index + 1}</span>
-                  <Icon name={item.icon} className="size-5" />
-                  <span>
-                    <strong>{item.label}</strong>
-                    <small>{item.detail}</small>
-                  </span>
+                  <Icon name={item.icon} className="size-4 shrink-0" />
+                  <span>{item.label}</span>
                 </Link>
               ))}
             </nav>
@@ -83,22 +71,14 @@ export function RootLayout() {
                   className="utility-link app-interactive"
                   activeProps={{ className: 'utility-link utility-link-active app-interactive' }}
                 >
-                  <Icon name={item.icon} className="size-4" />
+                  <Icon name={item.icon} className="size-4 shrink-0" />
                   <span>{item.label}</span>
                 </Link>
               ))}
             </nav>
-          </aside>
+          </header>
 
-          <div className={isAboutPage ? 'workspace workspace-about' : 'workspace'}>
-            {isAboutPage ? null : (
-              <div className="title-strip">
-                <span>MANIFEST CONTRIBUTION CONSOLE</span>
-                <span className="title-health">
-                  <i /> Secure bridge
-                </span>
-              </div>
-            )}
+          <div className="workspace">
             <main
               id="main-content"
               className={
