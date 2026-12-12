@@ -26,6 +26,11 @@ const installationSchema = z.object({
   launchExecutable: z.string().max(4096).default(''),
 })
 
+const tombstoneSchema = z.object({
+  installationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  deleted: z.literal(true),
+})
+
 export interface ManifestDiscoverySource {
   sourceName: string
   itemPath: string
@@ -65,6 +70,11 @@ export function parseNewLauncherIndex(
     if (!line.trim()) continue
     try {
       const decoded: unknown = JSON.parse(line)
+      const tombstone = tombstoneSchema.safeParse(decoded)
+      if (tombstone.success) {
+        records.delete(tombstone.data.installationId.toLowerCase())
+        continue
+      }
       const record = installationSchema.parse(decoded)
       records.set(record.installationId.toLowerCase(), record)
     } catch {

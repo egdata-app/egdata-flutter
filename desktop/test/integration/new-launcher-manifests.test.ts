@@ -298,4 +298,74 @@ describe.skipIf(process.platform !== 'win32')('coexisting Epic launcher manifest
     await writeIndex(launcher, [])
     expect((await scanner.scan()).items).toEqual([])
   })
+
+  it('removes a previously complete installation when a tombstone record appears (case-insensitively)', async () => {
+    const { launcher, install, scanner } = await createFixture()
+    await writeIndex(launcher, [
+      createInstallation(install),
+      {
+        installationId: baseId.toLowerCase(),
+        deleted: true,
+        writtenAt: '2026-10-01T16:00:00Z',
+      },
+    ])
+    await writeManifest(install)
+    const result = await scanner.scan()
+    expect(result.errors).toEqual([])
+    expect(result.items).toEqual([])
+  })
+
+  it('ignores tombstone records for incomplete or unknown installations without errors', async () => {
+    const { launcher, install, scanner } = await createFixture()
+    await writeIndex(launcher, [
+      createInstallation(install, { installationId: addonId, complete: false }),
+      {
+        installationId: addonId,
+        deleted: true,
+        writtenAt: '2026-10-01T16:00:00Z',
+      },
+      {
+        installationId: 'unknown-installation-id',
+        deleted: true,
+        writtenAt: '2026-10-01T16:05:00Z',
+      },
+    ])
+    const result = await scanner.scan()
+    expect(result.errors).toEqual([])
+    expect(result.items).toEqual([])
+  })
+
+  it('restores an installation cleanly when a complete record follows a tombstone', async () => {
+    const { launcher, install, scanner } = await createFixture()
+    await writeIndex(launcher, [
+      createInstallation(install, { version: '1.0' }),
+      {
+        installationId: baseId,
+        deleted: true,
+        writtenAt: '2026-10-01T16:00:00Z',
+      },
+      createInstallation(install, { version: '2.0' }),
+    ])
+    await writeManifest(install)
+    const result = await scanner.scan()
+    expect(result.errors).toEqual([])
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]?.appVersion).toBe('2.0')
+  })
+
+  it('still emits LOCAL_ITEM_INVALID_JSON for malformed records with deleted: false', async () => {
+    const { launcher, install, scanner } = await createFixture()
+    await writeIndex(launcher, [
+      createInstallation(install),
+      {
+        installationId: addonId,
+        deleted: false,
+        writtenAt: '2026-10-01T16:00:00Z',
+      },
+    ])
+    await writeManifest(install)
+    const result = await scanner.scan()
+    expect(result.items).toHaveLength(1)
+    expect(result.errors.map((error) => error.code)).toEqual(['LOCAL_ITEM_INVALID_JSON'])
+  })
 })
