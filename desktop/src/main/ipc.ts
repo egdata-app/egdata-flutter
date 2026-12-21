@@ -141,9 +141,12 @@ class DesktopIpcServices {
       platform: nodePlatform,
       allowCustomDirectory: true,
     })
+    const apiBaseUrl = process.env.EGDATA_API_BASE_URL?.trim() || 'https://api.egdata.app'
+    const apiKey = process.env.EGDATA_API_KEY?.trim() || process.env.V1_API_KEY?.trim() || undefined
     this.#catalog = new CatalogService({
       filePath: join(options.userData, 'catalog.v2.sqlite'),
-      baseUrl: process.env.EGDATA_API_BASE_URL?.trim() || 'https://api.egdata.app',
+      baseUrl: apiBaseUrl,
+      ...(apiKey ? { apiKey } : {}),
       onUpdated: () => this.#onCatalogUpdated(),
     })
     this.#gameLibrary = new LibraryService({
@@ -176,6 +179,8 @@ class DesktopIpcServices {
     this.#libraryTools = new LibraryToolsService({
       platform: process.platform,
       userData: options.userData,
+      baseUrl: apiBaseUrl,
+      ...(apiKey ? { apiKey } : {}),
       resolveLauncherRecords: (candidates) => {
         const resolve = () =>
           candidates.map((candidate) => {

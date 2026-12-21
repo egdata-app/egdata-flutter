@@ -26,10 +26,10 @@ import type {
   RecoveryCandidate,
   SafeError,
 } from '../../shared'
+import { buildEgdataV1Headers, resolveEgdataApiKey, toV1BaseUrl } from '../api-config'
 import { scanWindowsEgstores } from './native-scanner'
 
 const execFileAsync = promisify(execFile)
-const RESOLVER_ENDPOINT = 'https://api.egdata.app/builds/resolve-launcher-records'
 const GUID_PATTERN = /^[A-Fa-f0-9]{32}$/
 const DAY_MS = 24 * 60 * 60 * 1000
 const DRIVE_POLL_MS = 30 * 1000
@@ -157,6 +157,8 @@ export interface LibraryToolsServiceOptions {
   platform: NodeJS.Platform
   environment?: NodeJS.ProcessEnv
   userData: string
+  baseUrl?: string
+  apiKey?: string
   fetchImpl?: typeof fetch
   isLauncherRunning?: () => Promise<boolean>
   requestLauncherClose?: () => Promise<boolean>
@@ -468,6 +470,8 @@ export class LibraryToolsService {
   readonly #platform: NodeJS.Platform
   readonly #environment: NodeJS.ProcessEnv
   readonly #userData: string
+  readonly #resolverEndpoint: string
+  readonly #apiKey: string
   readonly #fetch: typeof fetch
   readonly #isLauncherRunning: () => Promise<boolean>
   readonly #requestLauncherClose: () => Promise<boolean>
@@ -492,6 +496,10 @@ export class LibraryToolsService {
     this.#platform = options.platform
     this.#environment = options.environment ?? process.env
     this.#userData = options.userData
+    this.#resolverEndpoint = `${toV1BaseUrl(
+      options.baseUrl ?? this.#environment.EGDATA_API_BASE_URL,
+    )}/builds/resolve-launcher-records`
+    this.#apiKey = resolveEgdataApiKey(options.apiKey, this.#environment)
     this.#fetch = options.fetchImpl ?? fetch
     this.#isLauncherRunning = options.isLauncherRunning ?? launcherRunning
     this.#requestLauncherClose = options.requestLauncherClose ?? requestLauncherClose
@@ -1282,9 +1290,15 @@ export class LibraryToolsService {
       const controller = new AbortController()
       const timeout = setTimeout(() => controller.abort(), 20_000)
       try {
-        const response = await this.#fetch(RESOLVER_ENDPOINT, {
+        const response = await this.#fetch(this.#resolverEndpoint, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: buildEgdataV1Headers(
+            {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+            },
+            this.#apiKey,
+          ),
           body: JSON.stringify({
             candidates: unresolvedBatch.map((record) => ({
               requestId: record.requestId,
@@ -1298,12 +1312,20 @@ export class LibraryToolsService {
         })
         if (!response.ok) throw new Error('Resolver unavailable')
         const decoded: unknown = await response.json()
-        const results =
+        const payload =
           decoded &&
           typeof decoded === 'object' &&
-          'results' in decoded &&
-          Array.isArray(decoded.results)
-            ? (decoded.results as LauncherResolverResult[])
+          'data' in decoded &&
+          decoded.data &&
+          typeof decoded.data === 'object'
+            ? decoded.data
+            : decoded
+        const results =
+          payload &&
+          typeof payload === 'object' &&
+          'results' in payload &&
+          Array.isArray(payload.results)
+            ? (payload.results as LauncherResolverResult[])
             : []
         const byId = new Map(results.map((result) => [result.requestId, result]))
         for (const record of unresolvedBatch) {

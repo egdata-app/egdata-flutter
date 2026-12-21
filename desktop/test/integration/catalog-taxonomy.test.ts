@@ -58,7 +58,7 @@ describe('catalog taxonomy cache', () => {
     let now = new Date('2026-07-20T10:00:00.000Z')
     const fetchImpl = vi.fn<typeof fetch>(() =>
       Promise.resolve(
-        new Response(JSON.stringify(tags), {
+        new Response(JSON.stringify({ data: tags, meta: { count: tags.length } }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         }),
@@ -66,6 +66,7 @@ describe('catalog taxonomy cache', () => {
     )
     const service = new CatalogService({
       filePath: path.join(root, 'catalog.v2.sqlite'),
+      apiKey: 'test-taxonomy-key',
       fetchImpl,
       now: () => now,
     })
@@ -75,6 +76,10 @@ describe('catalog taxonomy cache', () => {
     expect(first.snapshot.tags.map((entry) => entry.id)).toEqual(['genre-action', 'feature-coop'])
     await service.refreshTaxonomy(false)
     expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://api.egdata.app/v1/search/tags')
+    expect(new Headers(fetchImpl.mock.calls[0]?.[1]?.headers).get('x-api-key')).toBe(
+      'test-taxonomy-key',
+    )
 
     now = new Date('2026-07-21T10:00:01.000Z')
     fetchImpl.mockRejectedValueOnce(new Error('offline'))

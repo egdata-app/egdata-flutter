@@ -6,6 +6,9 @@ import { defineConfig } from 'electron-vite'
 
 export default defineConfig({
   main: {
+    define: {
+      __EGDATA_API_KEY__: JSON.stringify(process.env.EGDATA_API_KEY ?? ''),
+    },
     build: {
       externalizeDeps: true,
       rolldownOptions: {

@@ -90,6 +90,7 @@ describe('catalog NDJSON synchronization', () => {
     })
     const service = new CatalogService({
       filePath: path.join(root, 'catalog.v2.sqlite'),
+      apiKey: 'test-catalog-key',
       fetchImpl,
     })
     await service.initialize()
@@ -104,6 +105,10 @@ describe('catalog NDJSON synchronization', () => {
         ?.title,
     ).toBe('Streamed Game')
     expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://api.egdata.app/v1/catalog/hydrate')
+    expect(new Headers(fetchImpl.mock.calls[0]?.[1]?.headers).get('x-api-key')).toBe(
+      'test-catalog-key',
+    )
     service.close()
   })
 

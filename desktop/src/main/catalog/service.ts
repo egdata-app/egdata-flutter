@@ -1,3 +1,9 @@
+import {
+  buildEgdataV1Headers,
+  DEFAULT_EGDATA_API_BASE_URL,
+  resolveEgdataApiKey,
+  toV1BaseUrl,
+} from '../api-config'
 import { CatalogDatabase } from './catalog-database'
 import { fetchCatalogTaxonomy } from './taxonomy'
 import type {
@@ -17,7 +23,7 @@ import type {
 import { CATALOG_MAX_ROOT_BYTES } from './types'
 import { CatalogValidationError, catalogHydrationRootKey } from './validation'
 
-const DEFAULT_BASE_URL = 'https://api.egdata.app'
+const DEFAULT_BASE_URL = DEFAULT_EGDATA_API_BASE_URL
 const WEEKLY_SWEEP_INTERVAL = 60 * 60 * 1_000
 const ON_USE_MAX_AGE = 24 * 60 * 60 * 1_000
 const BACKGROUND_MAX_AGE = 7 * 24 * 60 * 60 * 1_000
@@ -31,6 +37,7 @@ type CatalogErrorCode = NonNullable<CatalogStatus['error']>['code']
 export interface CatalogServiceOptions {
   filePath: string
   baseUrl?: string
+  apiKey?: string
   fetchImpl?: typeof fetch
   sweepIntervalMs?: number
   now?: () => Date
@@ -61,7 +68,7 @@ const emptyCounts = (): CatalogStatus['counts'] => ({
   releaseApps: 0,
   offerItems: 0,
 })
-const hydrationUrl = (baseUrl: string): string => `${baseUrl.replace(/\/+$/, '')}/catalog/hydrate`
+const hydrationUrl = (baseUrl: string): string => `${toV1BaseUrl(baseUrl)}/catalog/hydrate`
 const isAbortError = (error: unknown): boolean =>
   error instanceof Error && error.name === 'AbortError'
 const publicError = (error: unknown): NonNullable<CatalogStatus['error']> => {
@@ -117,6 +124,7 @@ export const hydrationIdentifiersForNames = (
 export class CatalogService {
   readonly #database: CatalogDatabase
   readonly #baseUrl: string
+  readonly #apiKey: string
   readonly #url: string
   readonly #fetch: typeof fetch
   readonly #sweepIntervalMs: number
@@ -139,6 +147,7 @@ export class CatalogService {
   constructor(options: CatalogServiceOptions) {
     this.#database = new CatalogDatabase(options.filePath)
     this.#baseUrl = options.baseUrl ?? DEFAULT_BASE_URL
+    this.#apiKey = resolveEgdataApiKey(options.apiKey)
     this.#url = hydrationUrl(this.#baseUrl)
     this.#fetch = options.fetchImpl ?? fetch
     this.#sweepIntervalMs = Math.max(1_000, options.sweepIntervalMs ?? WEEKLY_SWEEP_INTERVAL)
@@ -303,7 +312,7 @@ export class CatalogService {
       return { snapshot: cached, updated: false, warning: null }
     }
     try {
-      const tags = await fetchCatalogTaxonomy(this.#baseUrl, this.#fetch)
+      const tags = await fetchCatalogTaxonomy(this.#baseUrl, this.#fetch, undefined, this.#apiKey)
       const refreshedAt = this.#now().toISOString()
       this.#database.replaceTaxonomy(tags, refreshedAt)
       const snapshot = this.#database.getTaxonomy()
@@ -452,10 +461,13 @@ export class CatalogService {
     try {
       response = await this.#fetch(this.#url, {
         method: 'POST',
-        headers: new Headers({
-          Accept: 'application/x-ndjson',
-          'Content-Type': 'application/json',
-        }),
+        headers: buildEgdataV1Headers(
+          {
+            Accept: 'application/x-ndjson',
+            'Content-Type': 'application/json',
+          },
+          this.#apiKey,
+        ),
         body: JSON.stringify(request),
         signal: AbortSignal.any([signal, timeout]),
       })

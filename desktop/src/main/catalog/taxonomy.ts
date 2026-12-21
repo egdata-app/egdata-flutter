@@ -1,3 +1,4 @@
+import { buildEgdataV1Headers, resolveEgdataApiKey, toV1BaseUrl } from '../api-config'
 import type { CatalogTaxonomyGroup, CatalogTaxonomyTag } from './types'
 
 const MAX_TAXONOMY_BYTES = 2 * 1024 * 1024
@@ -21,12 +22,14 @@ export async function fetchCatalogTaxonomy(
   baseUrl: string,
   fetchImpl: typeof fetch,
   signal?: AbortSignal,
+  apiKey?: string,
 ): Promise<CatalogTaxonomyTag[]> {
   const timeout = AbortSignal.timeout(15_000)
+  const resolvedKey = resolveEgdataApiKey(apiKey)
   let response: Response
   try {
-    response = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}/search/tags?raw=true`, {
-      headers: new Headers({ Accept: 'application/json' }),
+    response = await fetchImpl(`${toV1BaseUrl(baseUrl)}/search/tags`, {
+      headers: buildEgdataV1Headers({ Accept: 'application/json' }, resolvedKey),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
   } catch (error) {

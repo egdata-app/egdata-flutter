@@ -176,44 +176,55 @@ describe('LibraryToolsService', () => {
       'LauncherInstalled.dat',
     )
     await writeJson(installedPath, { InstallationList: [], FutureTopLevelField: 'preserved' })
-    const fetchImpl: typeof fetch = (_input, init) => {
+    const fetchImpl = vi.fn<typeof fetch>((_input, init) => {
       if (typeof init?.body !== 'string') throw new Error('Expected a JSON request body')
       const request = JSON.parse(init.body) as {
         candidates: Array<{ requestId: string }>
       }
       return Promise.resolve(
         Response.json({
-          results: request.candidates.map(({ requestId }) => ({
-            requestId,
-            status: 'resolved',
-            record: {
-              artifactId: 'TestArtifact',
-              catalogItemId: 'TestCatalogItem',
-              catalogNamespace: 'test-namespace',
-              displayName: 'Test Game',
-              kind: 'base-game',
-              appCategories: ['games'],
-              mainGame: null,
-              mandatoryAppFolderName: 'TestGame',
-              canRunOffline: true,
-              requiresAuth: false,
-              ownershipToken: false,
-              ignoredProcessNames: [],
-            },
-          })),
+          data: {
+            results: request.candidates.map(({ requestId }) => ({
+              requestId,
+              status: 'resolved',
+              record: {
+                artifactId: 'TestArtifact',
+                catalogItemId: 'TestCatalogItem',
+                catalogNamespace: 'test-namespace',
+                displayName: 'Test Game',
+                kind: 'base-game',
+                appCategories: ['games'],
+                mainGame: null,
+                mandatoryAppFolderName: 'TestGame',
+                canRunOffline: true,
+                requiresAuth: false,
+                ownershipToken: false,
+                ignoredProcessNames: [],
+              },
+            })),
+          },
+          meta: { count: request.candidates.length },
         }),
       )
-    }
+    })
     const service = new LibraryToolsService({
       platform: 'win32',
       environment: { ProgramData: programData },
       userData: path.join(root, 'userData'),
+      apiKey: 'test-resolver-key',
       isLauncherRunning: () => Promise.resolve(false),
       parseManifest: () => Promise.resolve(parsedManifest()),
       fetchImpl,
     })
 
     const scanned = await service.scan([path.join(root, 'drive')])
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(
+      'https://api.egdata.app/v1/builds/resolve-launcher-records',
+    )
+    expect(new Headers(fetchImpl.mock.calls[0]?.[1]?.headers).get('x-api-key')).toBe(
+      'test-resolver-key',
+    )
     expect(scanned.candidates).toHaveLength(1)
     expect(scanned.candidates[0]).toMatchObject({
       displayName: 'Test Game',
