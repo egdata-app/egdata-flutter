@@ -54,65 +54,49 @@ jobs:
     runs-on: windows-latest
     defaults:
       run:
-        working-directory: desktop
+        working-directory: desktop-gpui
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
         with:
-          version: 11.0.9
+          workspaces: desktop-gpui
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: desktop/pnpm-lock.yaml
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Set Electron version
+      - name: Set desktop version
+        shell: pwsh
         env:
           RELEASE_VERSION: ${{ needs.release-metadata.outputs.version }}
-        run: node scripts/set-version.mjs "$env:RELEASE_VERSION"
+        run: .\scripts\set-version.ps1 -Version $env:RELEASE_VERSION
 
-      - name: Run Electron release checks
-        run: |
-          pnpm typecheck
-          pnpm lint
-          pnpm format:check
-          pnpm test
-          pnpm test:e2e
-          pnpm audit --prod
-          pnpm build
+      - name: Run GPUI unit tests
+        run: cargo test
 
-      - name: Build unsigned NSIS installer
-        run: pnpm exec electron-builder --win nsis --x64 --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-
-      - name: Create installer checksum
+      - name: Ensure NSIS is installed
         shell: pwsh
         run: |
-          $installers = @(Get-ChildItem -LiteralPath dist -Filter 'egdata-app-*-setup.exe' -File)
-          if ($installers.Count -ne 1) {
-            throw "Expected exactly one NSIS installer, found $($installers.Count)."
+          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue) -and -not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
           }
-          $installer = $installers[0]
-          $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $($installer.Name)" | Set-Content -LiteralPath "$($installer.FullName).sha256" -Encoding ascii
+
+      - name: Build Windows NSIS installer and SHA-256
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.release-metadata.outputs.version }}
+        run: .\scripts\build-nsis.ps1 -Version $env:RELEASE_VERSION
 
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-installer
           path: |
-            desktop/dist/egdata-app-*-setup.exe
-            desktop/dist/egdata-app-*-setup.exe.sha256
+            desktop-gpui/dist/egdata-app-*-setup.exe
+            desktop-gpui/dist/egdata-app-*-setup.exe.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -121,58 +105,37 @@ jobs:
     runs-on: macos-latest
     defaults:
       run:
-        working-directory: desktop
+        working-directory: desktop-gpui
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup Rust (universal macOS targets)
+        uses: dtolnay/rust-toolchain@stable
         with:
-          version: 11.0.9
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
         with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: desktop/pnpm-lock.yaml
+          workspaces: desktop-gpui
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Set Electron version
-        env:
-          RELEASE_VERSION: ${{ needs.release-metadata.outputs.version }}
-        run: node scripts/set-version.mjs "$RELEASE_VERSION"
+      - name: Run GPUI unit tests
+        run: cargo test
 
       - name: Build unsigned universal macOS DMG
-        run: |
-          pnpm build
-          pnpm exec electron-builder --mac dmg --universal --publish never
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-
-      - name: Create DMG checksum
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          packages=(dist/egdata-app-*-macos.dmg)
-          if [[ "${#packages[@]}" -ne 1 ]]; then
-            echo "Expected exactly one DMG, found ${#packages[@]}." >&2
-            exit 1
-          fi
-          package="${packages[0]}"
-          shasum -a 256 "$package" | sed 's#  dist/#  #' > "$package.sha256"
+          RELEASE_VERSION: ${{ needs.release-metadata.outputs.version }}
+        run: bash installer/macos/build-dmg.sh "$RELEASE_VERSION"
 
       - name: Upload macOS DMG artifact
         uses: actions/upload-artifact@v4
         with:
           name: macos-dmg
           path: |
-            desktop/dist/egdata-app-*-macos.dmg
-            desktop/dist/egdata-app-*-macos.dmg.sha256
+            desktop-gpui/dist/egdata-app-*-macos.dmg
+            desktop-gpui/dist/egdata-app-*-macos.dmg.sha256
           if-no-files-found: error
           retention-days: 7
 

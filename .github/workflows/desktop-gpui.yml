@@ -1,0 +1,39 @@
+name: Desktop GPUI
+
+on:
+  pull_request:
+    paths:
+      - "desktop-gpui/**"
+      - ".github/workflows/desktop-gpui.yml"
+      - ".github/workflows/publish-msstore.yml"
+      - ".github/workflows/release.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "desktop-gpui/**"
+      - ".github/workflows/desktop-gpui.yml"
+      - ".github/workflows/publish-msstore.yml"
+      - ".github/workflows/release.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop-gpui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-gpui
+      - run: cargo test
+      - run: cargo build

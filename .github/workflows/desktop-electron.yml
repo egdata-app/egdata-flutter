@@ -5,16 +5,12 @@ on:
     paths:
       - "desktop/**"
       - ".github/workflows/desktop-electron.yml"
-      - ".github/workflows/publish-msstore.yml"
-      - ".github/workflows/release.yml"
   push:
     branches:
       - main
     paths:
       - "desktop/**"
       - ".github/workflows/desktop-electron.yml"
-      - ".github/workflows/publish-msstore.yml"
-      - ".github/workflows/release.yml"
   workflow_dispatch:
     inputs:
       package_unsigned:

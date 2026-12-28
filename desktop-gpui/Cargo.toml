@@ -1,0 +1,59 @@
+[package]
+name = "egdata-desktop"
+version = "1.5.0"
+edition = "2024"
+description = "egdata.app - High-performance native desktop client built with GPUI"
+authors = ["egdata.app"]
+publish = false
+
+[[bin]]
+name = "egdata_desktop"
+path = "src/main.rs"
+
+[dependencies]
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit"] }
+anyhow = "1.0"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+directories = "6.0"
+hex = "0.4"
+image = { version = "0.25", default-features = false, features = ["png"] }
+muda = "0.22"
+open = "5.4"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream"] }
+rfd = "0.18"
+rusqlite = { version = "0.44", features = ["bundled"] }
+semver = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+single-instance = "0.3"
+tao = "0.38"
+tokio = { version = "1.55", features = ["rt-multi-thread", "sync", "time", "macros", "fs", "io-util"] }
+tray-icon = "0.29"
+url = "2.5"
+uuid = { version = "1.16", features = ["v4"] }
+wry = "0.58"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security_Cryptography",
+  "Win32_System_Memory",
+  "Win32_System_Registry",
+  "Win32_UI_WindowsAndMessaging",
+] }
+winreg = "0.55"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+tempfile = "3.20"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
